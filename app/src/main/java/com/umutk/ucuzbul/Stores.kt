@@ -195,7 +195,7 @@ fun score(a: List<String>, b: List<String>): Double {
 
 private fun shortQ(t: String) = t.split(" ").filter { it.isNotBlank() }.take(6).joinToString(" ")
 
-private fun bestOf(items: List<Item>, title: String): Item? {
+fun bestOf(items: List<Item>, title: String): Item? {
     val tt = toks(title)
     val sc = items.filter { it.price != null }.map { it to score(tt, toks(it.title)) }.filter { it.second >= 0.6 }
     if (sc.isEmpty()) return null
@@ -330,8 +330,8 @@ fun yemekAra(q: String, lat: Double, lon: Double): List<Camp> {
 
 
 // ---------- en ucuz yemek: Trendyol Go menüleri + Migros Yemek, yemek bazında fiyat sıralaması ----------
-private const val TGO = "https://api.tgoapis.com/"
-private val FOODH = mapOf("Accept" to "application/json")
+const val TGO = "https://api.tgoapis.com/"
+val FOODH = mapOf("Accept" to "application/json")
 
 private fun dishesIn(j: Any?, q: List<String>, shop: String, rest: String, link: String, out: MutableList<Item>) {
     val c = ArrayList<JSONObject>()
@@ -375,4 +375,90 @@ fun enUcuzYemek(q: String, lat: Double, lon: Double): List<Item> {
     // aynı yemek+restoran farklı kaynaklarda ise en ucuz olanı tut
     return out.groupBy { fold(it.title) }.map { (_, v) -> v.minByOrNull { it.price ?: Double.MAX_VALUE }!! }
         .sortedBy { it.price ?: Double.MAX_VALUE }
+}
+
+
+// ---------- restoran akışı: Trendyol Go + Yemeksepeti (APK: listing/api/v1/pandora/vendors) ----------
+data class Rest(val name: String, val img: String?, val sub: String, val src: String, val id: String, val link: String)
+data class Dish(val item: Item, val other: Double?, val otherSrc: String?)
+
+private val DISCO = mapOf("Accept" to "application/json", "x-disco-client-id" to "web", "X-Global-Entity-Id" to "YS_TR")
+
+/** "tam ifade" ve -hariç operatörleri: döner -tavuk "iskender" */
+fun parseQ(q: String): Triple<String, List<String>, List<String>> {
+    val must = Regex("\"([^\"]+)\"").findAll(q).map { toks(it.groupValues[1]).joinToString(" ") }.toList()
+    val rest = q.replace(Regex("\"[^\"]*\""), " ")
+    val not = Regex("(?:^|\\s)-(\\S+)").findAll(rest).map { fold(it.groupValues[1]) }.toList()
+    val clean = (rest.replace(Regex("(?:^|\\s)-\\S+"), " ") + " " + must.joinToString(" ")).trim().replace(Regex("\\s+"), " ")
+    return Triple(clean, must, not)
+}
+
+private fun okQ(text: String, must: List<String>, not: List<String>): Boolean {
+    val t = toks(text).joinToString(" ")
+    return must.all { t.contains(it) } && not.none { t.contains(it) }
+}
+
+fun restoranlar(q: String, lat: Double, lon: Double): List<Rest> {
+    val (clean, must, not) = parseQ(q)
+    val e = URLEncoder.encode(clean, "UTF-8")
+    val out = ArrayList<Rest>()
+    val img = Src("Y", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
+    try {
+        val raw = jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantsearch-santral/restaurants/search?latitude=$lat&longitude=$lon&searchQuery=$e&searchText=$e&query=$e", FOODH), Charsets.UTF_8))
+        val l = ArrayList<JSONObject>()
+        restWalk(raw, l)
+        for (o in l) {
+            val id = o.opt("restaurantId")?.toString() ?: o.opt("id")?.toString() ?: continue
+            val min = o.opt("minAmount")?.let { num(it) }
+            out.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Trendyol Go", id, "https://www.trendyol.com/yemek"))
+        }
+    } catch (x: Exception) {
+    }
+    try {
+        val raw = jsonOf(String(http("https://disco.deliveryhero.io/listing/api/v1/pandora/vendors?latitude=$lat&longitude=$lon&query=$e&global_entity_id=YS_TR&language_id=2&limit=30&offset=0&include=characteristics&opening_type=delivery", DISCO), Charsets.UTF_8))
+        val l = ArrayList<JSONObject>()
+        vendWalk(raw, l)
+        for (o in l) {
+            val code = o.optString("code")
+            val min = num(o.opt("minimum_order_amount"))
+            out.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("cuisines").takeIf { it.isNotBlank() && !it.startsWith("[") }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Yemeksepeti", code, "https://www.yemeksepeti.com/restaurant/$code"))
+        }
+    } catch (x: Exception) {
+    }
+    return out.filter { okQ(it.name + " " + it.sub, must, not) || (must.isEmpty() && not.isEmpty()) }.distinctBy { it.src + it.id }
+}
+
+private fun vendWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
+    if (d > 10) return
+    if (n is JSONObject) {
+        if (n.optString("code").isNotBlank() && n.optString("name").length > 2) out.add(n)
+        else { val k = n.keys(); while (k.hasNext()) vendWalk(n.opt(k.next()), out, d + 1) }
+    } else if (n is JSONArray) for (i in 0 until n.length()) vendWalk(n.opt(i), out, d + 1)
+}
+
+fun menuOf(r: Rest, lat: Double, lon: Double): List<Item> {
+    val raw = if (r.src == "Yemeksepeti")
+        jsonOf(String(http("https://tr.fd-api.com/api/v5/vendors/${r.id}?include=menus&language_id=2&opening_type=delivery&latitude=$lat&longitude=$lon", DISCO), Charsets.UTF_8))
+    else
+        jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantdetail-santral/restaurants/${r.id}?latitude=$lat&longitude=$lon", FOODH), Charsets.UTF_8))
+    val c = ArrayList<JSONObject>()
+    walkS(raw, c)
+    val img = Src("Y", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
+    return c.mapNotNull { o ->
+        val t = nameOf(o) ?: return@mapNotNull null
+        val p = priceOf(o) ?: return@mapNotNull null
+        if (p > 5000) null else Item(t, r.link, p, imgIn(o, img), r.src, null)
+    }.distinctBy { it.title + it.price }.sortedBy { it.price }
+}
+
+/** Seçilen restoranın menüsü + aynı restoran diğer kaynakta varsa aynı yemeğin orada fiyatı. */
+fun menuKarsilastir(r: Rest, all: List<Rest>, lat: Double, lon: Double, q: String): List<Dish> {
+    val (_, must, not) = parseQ(q)
+    val base = menuOf(r, lat, lon).filter { okQ(it.title, must, not) || (must.isEmpty() && not.isEmpty()) }
+    val twin = all.firstOrNull { it.src != r.src && fold(it.name) == fold(r.name) }
+    val other = if (twin != null) try { menuOf(twin, lat, lon) } catch (x: Exception) { emptyList() } else emptyList()
+    return base.map { d ->
+        val m = bestOf(other, d.title)
+        Dish(d, m?.price, if (m != null) twin?.src else null)
+    }.sortedBy { minOf(it.item.price ?: 1e9, it.other ?: 1e9) }
 }

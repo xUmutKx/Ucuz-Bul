@@ -208,45 +208,57 @@ fun YemekBlock() {
     val sp = ctx.getSharedPreferences("u", android.content.Context.MODE_PRIVATE)
     val scope = rememberCoroutineScope()
     var q by remember { mutableStateOf("") }
-    var res by remember { mutableStateOf<List<Camp>?>(null) }
+    var addr by remember { mutableStateOf(sp.getString("addr", "") ?: "") }
+    var rests by remember { mutableStateOf<List<Rest>?>(null) }
+    var sel by remember { mutableStateOf<Rest?>(null) }
+    var dishes by remember { mutableStateOf<List<Dish>?>(null) }
     var msg by remember { mutableStateOf("") }
-    var dishes by remember { mutableStateOf<List<Item>?>(null) }
+    fun lat() = sp.getFloat("lat", 39.93f).toDouble()
+    fun lon() = sp.getFloat("lon", 32.86f).toDouble()
     Text(tr("Yemek ara"), style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("lahmacun, burger...")) })
+    OutlinedTextField(addr, { addr = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Adres")) }, placeholder = { Text("Çankaya, Ankara") })
     Button(onClick = {
-        if (q.isBlank()) return@Button
-        msg = tr("Aranıyor..."); res = null
         scope.launch(Dispatchers.IO) {
             try {
-                val r = yemekAra(q, sp.getFloat("lat", 39.93f).toDouble(), sp.getFloat("lon", 32.86f).toDouble())
-                res = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else ""
-            } catch (e: Exception) { res = emptyList(); msg = "Yemek servisi cevap vermedi: " + (e.message ?: "") }
+                @Suppress("DEPRECATION")
+                val r = android.location.Geocoder(ctx, java.util.Locale("tr", "TR")).getFromLocationName(addr, 1)?.firstOrNull()
+                if (r != null) { sp.edit().putFloat("lat", r.latitude.toFloat()).putFloat("lon", r.longitude.toFloat()).putString("addr", addr).apply(); msg = tr("Konum ayarlandı") } else msg = tr("Adres bulunamadı")
+            } catch (x: Exception) { msg = tr("Adres bulunamadı") }
+        }
+    }) { Text(tr("Konumu bul")) }
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") })
+    Button(onClick = {
+        if (q.isBlank()) return@Button
+        msg = tr("Aranıyor..."); rests = null; sel = null; dishes = null
+        scope.launch(Dispatchers.IO) {
+            try { val r = restoranlar(q, lat(), lon()); rests = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else "" }
+            catch (x: Exception) { rests = emptyList(); msg = "Hata: " + (x.message ?: "") }
         }
     }) { Text(tr("Ara")) }
-    Button(onClick = {
-        if (q.isBlank()) return@Button
-        msg = tr("Aranıyor..."); dishes = null
-        scope.launch(Dispatchers.IO) {
-            try {
-                val r = enUcuzYemek(q, sp.getFloat("lat", 39.93f).toDouble(), sp.getFloat("lon", 32.86f).toDouble())
-                dishes = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else ""
-            } catch (e: Exception) { dishes = emptyList(); msg = "Hata: " + (e.message ?: "") }
-        }
-    }) { Text(tr("En ucuz yemek")) }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
-    dishes?.forEach { d ->
-        Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, d.url) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pic(d.img, 48.dp, "Y")
+    rests?.forEach { r ->
+        Row(Modifier.fillMaxWidth().clickable {
+            sel = r; dishes = null; msg = tr("Aranıyor...")
+            scope.launch(Dispatchers.IO) {
+                try { dishes = menuKarsilastir(r, rests ?: emptyList(), lat(), lon(), q); msg = if (dishes.isNullOrEmpty()) tr("Menü alınamadı") else "" }
+                catch (x: Exception) { dishes = emptyList(); msg = "Hata: " + (x.message ?: "") }
+            }
+        }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pic(r.img, 56.dp, r.name.take(1))
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) { Text(d.title, maxLines = 2); Text(d.shop ?: "", style = MaterialTheme.typography.labelSmall) }
-            d.price?.let { Text(tl(it), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+            Column(Modifier.weight(1f)) { Text(r.name, maxLines = 2); Text(r.src + (if (r.sub.isNotBlank()) " • " + r.sub else ""), style = MaterialTheme.typography.labelSmall) }
         }
-    }
-    res?.forEach { c ->
-        Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, c.link) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pic(c.img, 48.dp, "Y")
-            Spacer(Modifier.width(10.dp))
-            Column { Text(c.title, maxLines = 2); if (c.desc.isNotBlank()) Text(c.desc, style = MaterialTheme.typography.bodySmall) }
+        if (sel === r) {
+            dishes?.forEach { d ->
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.item.title, maxLines = 2)
+                        if (d.other != null) Text(d.otherSrc + ": " + tl(d.other), style = MaterialTheme.typography.labelSmall)
+                    }
+                    d.item.price?.let { Text(tl(it), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                }
+            }
+            if (!dishes.isNullOrEmpty()) TextButton(onClick = { openUrl(ctx, r.link) }) { Text(tr("Mağazada aç")) }
         }
     }
 }
