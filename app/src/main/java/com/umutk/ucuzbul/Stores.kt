@@ -224,6 +224,8 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
             }
         },
     )
+    jobs.add(async(Dispatchers.IO) { null })
+    val extra = try { if (base != null) akakceOffers(base.url) else emptyList() } catch (e: Exception) { emptyList() }
     for (s in SRC) {
         jobs.add(
             async(Dispatchers.IO) {
@@ -236,6 +238,7 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
         )
     }
     val list = jobs.awaitAll().filterNotNull().toMutableList()
+    list.addAll(extra.filter { x -> list.none { it.shop.equals(x.shop, true) } })
     if (base != null && basePrice != null && !baseIsAkakce && list.none { it.shop == baseShop }) {
         list.add(Offer(baseShop ?: "Mağaza", basePrice, base.url, base.logo))
     }
@@ -281,6 +284,14 @@ fun sokCampaigns(): List<Camp> {
 fun migrosCampaigns(): List<Item> = try { searchSrc(SRC.first { it.name == "Migros" }, "indirim") } catch (e: Exception) { emptyList() }
 
 val CATS = listOf(
+    "🛒 Market" to "süt", "🥦 Meyve Sebze" to "domates", "🍫 Atıştırmalık" to "çikolata", "🥤 İçecek" to "kola",
+    "🧴 Temizlik" to "çamaşır deterjanı", "🧼 Kişisel Bakım" to "şampuan", "🍼 Bebek" to "bebek bezi",
+    "💻 Bilgisayar" to "laptop", "📱 Telefon" to "telefon", "🎧 Kulaklık" to "kulaklık", "📺 TV" to "televizyon",
+    "🏠 Ev" to "nevresim", "👕 Giyim" to "tişört", "👟 Ayakkabı" to "spor ayakkabı", "📚 Kitap" to "roman",
+    "🏋 Spor" to "dumbbell", "🚗 Oto" to "motor yağı", "🧸 Oyuncak" to "hot wheels", "🐾 Evcil Hayvan" to "kedi maması",
+    "🍳 Mutfak" to "tencere seti", "🔧 Hırdavat" to "matkap", "💄 Kozmetik" to "ruj", "🎮 Oyun" to "ps5 oyun", "🌸 Çiçek" to "buket",
+)
+val CATS_OLD = listOf(
     "Market" to "süt", "Meyve Sebze" to "domates", "Atıştırmalık" to "çikolata", "İçecek" to "kola",
     "Temizlik" to "çamaşır deterjanı", "Kişisel Bakım" to "şampuan", "Bebek" to "bebek bezi",
     "Elektronik" to "kulaklık", "Telefon" to "telefon", "Ev" to "nevresim", "Giyim" to "tişört",

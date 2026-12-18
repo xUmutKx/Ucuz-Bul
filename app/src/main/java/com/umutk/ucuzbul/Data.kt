@@ -315,3 +315,23 @@ fun unwhite(src: Bitmap): Bitmap {
     for (i in 0 until qe) px[q[i]] = 0
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
+
+/** Akakçe ürün sayfasını (api.akakce.com/p/?kod) yerel olarak çözümleyip tüm satıcı fiyatlarını çıkarır. WebView yok. */
+fun akakceOffers(url: String): List<Offer> {
+    if (!url.contains("/p/?")) return emptyList()
+    val doc = org.jsoup.Jsoup.parse(String(http(url, mapOf("Accept" to "text/html")), Charsets.UTF_8), "https://api.akakce.com/")
+    val out = LinkedHashMap<String, Offer>()
+    for (el in doc.select("li, tr, a, div")) {
+        if (el.select("li, tr, div").size > 6) continue
+        val img = el.selectFirst("img") ?: continue
+        val txt = el.text()
+        val p = prices(txt).firstOrNull { it > 0 } ?: continue
+        val shop = (img.attr("alt").ifBlank { img.attr("title") }).trim().removeSuffix(" logo").trim()
+        if (shop.isBlank() || shop.length > 30) continue
+        val src = img.absUrl("src").ifBlank { img.absUrl("data-src") }
+        val a = if (el.tagName() == "a") el else el.selectFirst("a[href]")
+        val link = a?.absUrl("href")?.takeIf { it.startsWith("http") } ?: url
+        if (!out.containsKey(shop)) out[shop] = Offer(shop, p, link, src.ifBlank { null })
+    }
+    return out.values.toList()
+}
