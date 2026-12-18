@@ -1,0 +1,289 @@
+package com.umutk.ucuzbul
+
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.jsoup.Jsoup
+import java.net.URLEncoder
+import java.util.Locale
+
+/** Bir mağaza kaynağı: api = JSON/HTML arama adresi, web = tarayıcıda açılacak arama sayfası. */
+class Src(
+    val name: String,
+    val host: String,
+    val api: (String) -> String,
+    val web: (String) -> String,
+    val imgBase: String,
+    val kurus: Boolean = false,
+)
+
+val SRC = listOf(
+    Src(
+        "Migros", "migros.com.tr",
+        { q -> "https://rest.migros.com.tr/product-bff/products/search?query=$q&page=1&sort=price-asc" },
+        { q -> "https://www.migros.com.tr/arama?q=$q" },
+        "https://images.migrosone.com", true,
+    ),
+    Src(
+        "A101", "a101.com.tr",
+        { q -> "https://www.a101.com.tr/arama?k=$q" },
+        { q -> "https://www.a101.com.tr/arama?k=$q" },
+        "https://www.a101.com.tr",
+    ),
+    Src(
+        "Şok", "sokmarket.com.tr",
+        { q -> "https://buyer-api.ec.ceptesok.com/v2/search?q=$q&size=20&page=0" },
+        { q -> "https://www.sokmarket.com.tr/arama?q=$q" },
+        "https://www.sokmarket.com.tr",
+    ),
+    Src(
+        "Trendyol", "trendyol.com",
+        { q -> "https://public.trendyol.com/discovery-web-searchgw-service/v2/api/infinite-scroll/sr?q=$q&pi=1" },
+        { q -> "https://www.trendyol.com/sr?q=$q" },
+        "https://cdn.dsmcdn.com",
+    ),
+)
+
+fun favicon(host: String) = "https://www.google.com/s2/favicons?domain=$host&sz=64"
+
+private val NAMEK = listOf("name", "title", "displayName", "productName")
+private val PRICEK = listOf("salePrice", "discountedPrice", "sellingPrice", "shownPrice", "currentPrice", "price", "regularPrice", "amount", "value", "prices")
+private val IMG = Regex("""^((https?:)?//|/)\S+\.(jpg|jpeg|png|webp)(\?\S*)?$""", RegexOption.IGNORE_CASE)
+
+private fun num(v: Any?): Double? = when (v) {
+    is Number -> v.toDouble().takeIf { it > 0 }
+    is String -> {
+        val s = v.replace("TL", "").replace("₺", "").trim()
+        val x = if (s.contains(',')) s.replace(".", "").replace(',', '.') else s
+        x.toDoubleOrNull()?.takeIf { it > 0 }
+    }
+    is JSONObject -> PRICEK.firstNotNullOfOrNull { num(v.opt(it)) }
+    else -> null
+}
+
+private fun priceOf(o: JSONObject): Double? = PRICEK.firstNotNullOfOrNull { num(o.opt(it)) }
+
+private fun nameOf(o: JSONObject): String? =
+    NAMEK.firstNotNullOfOrNull { k -> (o.opt(k) as? String)?.trim()?.takeIf { it.length >= 3 } }
+
+private fun walkS(n: Any?, out: MutableList<JSONObject>, depth: Int = 0) {
+    if (depth > 14) return
+    if (n is JSONObject) {
+        if (nameOf(n) != null && priceOf(n) != null) {
+            out.add(n)
+        } else {
+            val k = n.keys()
+            while (k.hasNext()) walkS(n.opt(k.next()), out, depth + 1)
+        }
+    } else if (n is JSONArray) {
+        for (i in 0 until n.length()) walkS(n.opt(i), out, depth + 1)
+    }
+}
+
+private fun imgIn(n: Any?, s: Src, depth: Int = 0): String? {
+    if (depth > 4) return null
+    when (n) {
+        is String -> if (IMG.matches(n)) return if (n.startsWith("//")) "https:$n" else if (n.startsWith("/")) s.imgBase + n else n
+        is JSONObject -> {
+            val k = n.keys()
+            while (k.hasNext()) imgIn(n.opt(k.next()), s, depth + 1)?.let { return it }
+        }
+        is JSONArray -> for (i in 0 until minOf(n.length(), 3)) imgIn(n.opt(i), s, depth + 1)?.let { return it }
+    }
+    return null
+}
+
+private fun linkOf(s: Src, o: JSONObject, q: String): String {
+    for (k in listOf("url", "link", "slug", "seoUrl", "path", "productUrl", "pdpUrl")) {
+        val v = o.optString(k)
+        if (v.isNotBlank()) return if (v.startsWith("http")) v else "https://www." + s.host + (if (v.startsWith("/")) v else "/$v")
+    }
+    return s.web(q)
+}
+
+private fun jsonOf(txt: String): Any? {
+    val t = txt.trim()
+    if (t.startsWith("{") || t.startsWith("[")) return JSONTokener(t).nextValue()
+    val d = Jsoup.parse(t)
+    val nd = d.selectFirst("script#__NEXT_DATA__")?.data()
+    if (!nd.isNullOrBlank()) return JSONTokener(nd).nextValue()
+    val arr = JSONArray()
+    for (sc in d.select("script[type=application/ld+json]")) {
+        try {
+            arr.put(JSONTokener(sc.data()).nextValue())
+        } catch (e: Exception) {
+        }
+    }
+    return arr
+}
+
+fun searchSrc(s: Src, q: String): List<Item> {
+    val enc = URLEncoder.encode(q, "UTF-8")
+    val hdr = HashMap<String, String>()
+    hdr["Referer"] = "https://www." + s.host + "/"
+    if (s.name == "Şok") hdr["Authorization"] = sokToken()
+    val j = jsonOf(String(http(s.api(enc), hdr), Charsets.UTF_8))
+    val c = ArrayList<JSONObject>()
+    walkS(j, c)
+    val seen = HashSet<String>()
+    val out = ArrayList<Item>()
+    for (o in c) {
+        val t = nameOf(o) ?: continue
+        var p = priceOf(o) ?: continue
+        if (s.kurus) p /= 100.0
+        if (!seen.add(t + p)) continue
+        out.add(Item(t, linkOf(s, o, enc), p, imgIn(o, s), s.name, favicon(s.host)))
+        if (out.size >= 30) break
+    }
+    return out
+}
+
+suspend fun searchAll(q: String): List<Item> = coroutineScope {
+    var err: Exception? = null
+    val a = async(Dispatchers.IO) {
+        try {
+            search(q)
+        } catch (e: Exception) {
+            err = e
+            emptyList<Item>()
+        }
+    }
+    val b = SRC.map { s ->
+        async(Dispatchers.IO) {
+            try {
+                searchSrc(s, q)
+            } catch (e: Exception) {
+                emptyList<Item>()
+            }
+        }
+    }
+    val r = ArrayList<Item>()
+    r.addAll(a.await())
+    for (x in b) r.addAll(x.await())
+    val e = err
+    if (r.isEmpty() && e != null) throw e
+    r.sortedBy { it.price ?: Double.MAX_VALUE }
+}
+
+// ---------- ürün eşleştirme ----------
+
+private fun fold(s: String): String = s.lowercase(Locale.forLanguageTag("tr-TR"))
+    .replace('ç', 'c').replace('ş', 's').replace('ğ', 'g').replace('ı', 'i')
+    .replace('ö', 'o').replace('ü', 'u').replace('â', 'a').replace('î', 'i').replace('û', 'u')
+
+fun toks(s: String): List<String> = fold(s).replace(Regex("[^a-z0-9]+"), " ").split(" ").filter { it.isNotEmpty() }
+
+fun score(a: List<String>, b: List<String>): Double {
+    val sa = a.toSet()
+    val sb = b.toSet()
+    if (sa.isEmpty()) return 0.0
+    if (!sa.filter { t -> t.any { it.isDigit() } }.all { it in sb }) return 0.0
+    return sa.count { it in sb }.toDouble() / sa.size
+}
+
+private fun shortQ(t: String) = t.split(" ").filter { it.isNotBlank() }.take(6).joinToString(" ")
+
+private fun bestOf(items: List<Item>, title: String): Item? {
+    val tt = toks(title)
+    val sc = items.filter { it.price != null }.map { it to score(tt, toks(it.title)) }.filter { it.second >= 0.6 }
+    if (sc.isEmpty()) return null
+    val top = sc.maxOf { it.second }
+    return sc.filter { it.second >= top - 0.15 }.minByOrNull { it.first.price!! }?.first
+}
+
+private fun akakceLink(title: String) = "$BASE/arama/?q=" + URLEncoder.encode(title, "UTF-8")
+
+/** Aynı ürünü Akakçe + tüm mağazalarda eşleştirip fiyatları tek listede verir (ucuzdan pahalıya). */
+suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
+    val jobs = ArrayList<Deferred<Offer?>>()
+    val basePrice = base?.price
+    val baseShop = base?.shop
+    val baseIsAkakce = base != null && basePrice != null && baseShop != null && SRC.none { it.name == baseShop }
+    jobs.add(
+        async(Dispatchers.IO) {
+            try {
+                if (baseIsAkakce && base != null && basePrice != null) {
+                    Offer(baseShop ?: "Akakçe", basePrice, akakceLink(title), base.logo)
+                } else {
+                    bestOf(search(shortQ(title)), title)?.let { Offer(it.shop ?: "Akakçe", it.price!!, akakceLink(title), it.logo) }
+                }
+            } catch (e: Exception) {
+                null
+            }
+        },
+    )
+    for (s in SRC) {
+        jobs.add(
+            async(Dispatchers.IO) {
+                try {
+                    bestOf(searchSrc(s, shortQ(title)), title)?.let { Offer(s.name, it.price!!, it.url, favicon(s.host)) }
+                } catch (e: Exception) {
+                    null
+                }
+            },
+        )
+    }
+    val list = jobs.awaitAll().filterNotNull().toMutableList()
+    if (base != null && basePrice != null && !baseIsAkakce && list.none { it.shop == baseShop }) {
+        list.add(Offer(baseShop ?: "Mağaza", basePrice, base.url, base.logo))
+    }
+    list.distinctBy { it.shop + it.price }.sortedBy { it.price }
+}
+
+
+/** Şok anonim token (APK: client_credentials, client_id=public-buyer-android). */
+fun sokToken(): String {
+    val b = cached("soktoken", 20) {
+        httpPost(
+            "https://buyer-api.ec.ceptesok.com/auth/token",
+            "client_id=public-buyer-android&grant_type=client_credentials&scope=app",
+        )
+    }
+    val o = JSONObject(String(b))
+    return (o.optString("token_type").ifBlank { "Bearer" }) + " " + o.optString("access_token")
+}
+
+// ---------- kampanyalar ----------
+data class Camp(val title: String, val desc: String, val img: String?, val link: String, val shop: String)
+
+private fun campWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
+    if (d > 8) return
+    if (n is JSONObject) {
+        val t = listOf("title", "name", "campaignName").firstNotNullOfOrNull { k -> n.optString(k).takeIf { it.length > 3 } }
+        if (t != null && (n.has("imageUrl") || n.has("image") || n.has("images") || n.has("description"))) out.add(n)
+        else { val k = n.keys(); while (k.hasNext()) campWalk(n.opt(k.next()), out, d + 1) }
+    } else if (n is JSONArray) for (i in 0 until n.length()) campWalk(n.opt(i), out, d + 1)
+}
+
+fun sokCampaigns(): List<Camp> {
+    val j = jsonOf(String(http("https://buyer-api.ec.ceptesok.com/v1/cms/campaigns?page=0&size=30", mapOf("Authorization" to sokToken())), Charsets.UTF_8))
+    val l = ArrayList<JSONObject>()
+    campWalk(j, l)
+    val s = SRC.first { it.name == "Şok" }
+    return l.map { o ->
+        val t = listOf("title", "name", "campaignName").firstNotNullOf { k -> o.optString(k).takeIf { it.length > 3 } }
+        Camp(t, o.optString("description").take(140), imgIn(o, s), "https://www.sokmarket.com.tr/kampanyalar", "Şok")
+    }.distinctBy { it.title }
+}
+
+fun migrosCampaigns(): List<Item> = try { searchSrc(SRC.first { it.name == "Migros" }, "indirim") } catch (e: Exception) { emptyList() }
+
+val CATS = listOf(
+    "Market" to "süt", "Meyve Sebze" to "domates", "Atıştırmalık" to "çikolata", "İçecek" to "kola",
+    "Temizlik" to "çamaşır deterjanı", "Kişisel Bakım" to "şampuan", "Bebek" to "bebek bezi",
+    "Elektronik" to "kulaklık", "Telefon" to "telefon", "Ev" to "nevresim", "Giyim" to "tişört",
+    "Kitap" to "roman", "Spor" to "dumbbell", "Oto" to "motor yağı",
+)
+
+/** Sipariş/yemek: kurulu uygulamayı (app link) ya da siteyi açar. */
+val ORDER = listOf(
+    "Getir" to "https://getir.com", "Getir Yemek" to "https://getir.com/yemek/",
+    "Migros" to "https://www.migros.com.tr", "Migros Yemek" to "https://www.migros.com.tr/yemek",
+    "Şok" to "https://www.sokmarket.com.tr", "A101 Kapıda" to "https://www.a101.com.tr/kapida",
+    "Trendyol Go" to "https://www.trendyol.com/go", "Yemeksepeti" to "https://www.yemeksepeti.com",
+)

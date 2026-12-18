@@ -1,0 +1,288 @@
+package com.umutk.ucuzbul
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+
+const val BASE = "https://www.akakce.com"
+const val API6 = "https://api6.akakce.com"
+const val LEGACY = "https://api.akakce.com"
+private val APPID: String = java.util.UUID.randomUUID().toString().replace("-", "")
+const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+data class Item(val title: String, val url: String, val price: Double?, val img: String?, val shop: String? = null, val logo: String? = null)
+data class Offer(val shop: String, val price: Double, val link: String, val logo: String?)
+data class Detail(val title: String, val img: String?, val offers: List<Offer>)
+data class Tracked(
+    val url: String,
+    val title: String,
+    val img: String?,
+    val target: Double,
+    val last: Double,
+    val prev: Double,
+    val hist: List<Pair<Long, Double>>,
+)
+
+fun tl(d: Double): String = String.format(Locale.forLanguageTag("tr-TR"), "%,.2f", d) + " ₺"
+
+// ---------- network ----------
+
+var CACHE: java.io.File? = null
+var TTL_MIN = 30L
+
+fun cached(key: String, ttlMin: Long = TTL_MIN, f: () -> ByteArray): ByteArray {
+    val dir = CACHE ?: return f()
+    val file = java.io.File(dir, Integer.toHexString(key.hashCode()) + key.length)
+    if (file.exists() && System.currentTimeMillis() - file.lastModified() < ttlMin * 60000) {
+        try { return file.readBytes() } catch (e: Exception) {}
+    }
+    val b = f()
+    try { file.writeBytes(b) } catch (e: Exception) {}
+    return b
+}
+
+fun http(u: String, extra: Map<String, String> = emptyMap()): ByteArray =
+    cached(u + extra.toString()) { httpRaw(u, extra) }
+
+fun httpPost(u: String, form: String, extra: Map<String, String> = emptyMap()): ByteArray {
+    val c = URL(u).openConnection() as HttpURLConnection
+    c.requestMethod = "POST"
+    c.doOutput = true
+    c.connectTimeout = 15000
+    c.readTimeout = 20000
+    c.setRequestProperty("User-Agent", UA)
+    c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+    for ((k, v) in extra) c.setRequestProperty(k, v)
+    c.outputStream.use { it.write(form.toByteArray()) }
+    return c.inputStream.use { it.readBytes() }
+}
+
+fun httpRaw(u: String, extra: Map<String, String> = emptyMap()): ByteArray {
+    val c = URL(u.replace("http://", "https://")).openConnection() as HttpURLConnection
+    c.connectTimeout = 15000
+    c.readTimeout = 20000
+    c.setRequestProperty("User-Agent", UA)
+    c.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9")
+    for ((k, v) in extra) c.setRequestProperty(k, v)
+    if (u.contains("akakce")) {
+        c.setRequestProperty("Accept", "application/json, text/html, */*")
+        c.setRequestProperty("Cookie", "AAUSERAPPID=$APPID")
+    }
+    return c.inputStream.use { it.readBytes() }
+}
+
+fun html(u: String): String = String(http(u), Charsets.UTF_8)
+
+private val PRICE = Regex("""(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\s*(?:TL|₺)""")
+private val PRODUCT = Regex("""fiyati,\d+\.html""")
+
+fun prices(t: String): List<Double> = PRICE.findAll(t).map { m ->
+    val frac = if (m.groupValues[2].isNotEmpty()) "." + m.groupValues[2] else ""
+    (m.groupValues[1].replace(".", "") + frac).toDouble()
+}.toList()
+
+private fun imgOf(e: Element): String? {
+    val i = e.selectFirst("img") ?: return null
+    return listOf("data-src", "data-original", "src")
+        .map { i.absUrl(it) }
+        .firstOrNull { it.isNotBlank() && !it.startsWith("data:") }
+}
+
+private fun absImg(u: String?): String? = when {
+    u.isNullOrBlank() -> null
+    u.startsWith("http") -> u
+    u.startsWith("//") -> "https:$u"
+    u.startsWith("/") -> "https://cdn.akakce.com$u"
+    else -> "https://cdn.akakce.com/$u"
+}
+
+private fun walk(n: Any?, out: MutableList<JSONObject>) {
+    if (n is JSONObject) {
+        if (n.has("name") && n.opt("price") is Number) {
+            out.add(n)
+        } else {
+            val k = n.keys()
+            while (k.hasNext()) walk(n.opt(k.next()), out)
+        }
+    } else if (n is JSONArray) {
+        for (i in 0 until n.length()) walk(n.opt(i), out)
+    }
+}
+
+fun search(q: String): List<Item> {
+    val txt = html("$API6/search/query?phrase=" + URLEncoder.encode(q, "UTF-8")).trim()
+    if (!txt.startsWith("{") && !txt.startsWith("[")) throw Exception("Beklenmeyen yanıt: " + txt.take(60))
+    val prods = ArrayList<JSONObject>()
+    walk(JSONTokener(txt).nextValue(), prods)
+    val seen = HashSet<String>()
+    val out = ArrayList<Item>()
+    for (o in prods) {
+        val code = o.optInt("code", 0)
+        var u = if (code > 0) "$LEGACY/p/?$code" else o.optString("url")
+        if (u.startsWith("/")) u = BASE + u
+        val t = o.optString("name").trim()
+        if (u.isBlank() || t.isBlank() || !seen.add(u)) continue
+        val p = o.optDouble("price", Double.NaN)
+        out.add(
+            Item(
+                t, u, if (p.isNaN() || p <= 0) null else p,
+                absImg(o.optString("imageUrl").ifBlank { null }),
+                o.optString("vdName").ifBlank { null },
+                absImg(o.optString("sellerLogoUrl").ifBlank { null }),
+            ),
+        )
+    }
+    return out.sortedBy { it.price ?: Double.MAX_VALUE }
+}
+
+// ---------- image cache ----------
+
+object Img {
+    private val cache = object : LruCache<String, Bitmap>(16 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    fun get(url: String): Bitmap? {
+        cache.get(url)?.let { return it }
+        return try {
+            val b = http(url)
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(b, 0, b.size, o)
+            var s = 1
+            while (o.outWidth / s > 500) s *= 2
+            val bm = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s })
+            if (bm != null) cache.put(url, bm)
+            bm
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+// ---------- storage ----------
+
+object Store {
+    private fun sp(c: Context) = c.getSharedPreferences("u", Context.MODE_PRIVATE)
+
+    fun load(c: Context): List<Tracked> {
+        val a = JSONArray(sp(c).getString("t", "[]"))
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val h = o.getJSONArray("h")
+            Tracked(
+                o.getString("u"),
+                o.getString("t"),
+                if (o.has("i")) o.getString("i") else null,
+                o.optDouble("g", 0.0),
+                o.optDouble("l", 0.0),
+                o.optDouble("p", 0.0),
+                (0 until h.length()).map { j ->
+                    val x = h.getJSONArray(j)
+                    x.getLong(0) to x.getDouble(1)
+                },
+            )
+        }
+    }
+
+    private fun save(c: Context, l: List<Tracked>) {
+        val a = JSONArray()
+        for (t in l) {
+            val o = JSONObject()
+            o.put("u", t.url)
+            o.put("t", t.title)
+            if (t.img != null) o.put("i", t.img)
+            o.put("g", t.target)
+            o.put("l", t.last)
+            o.put("p", t.prev)
+            val h = JSONArray()
+            for (p in t.hist) h.put(JSONArray().put(p.first).put(p.second))
+            o.put("h", h)
+            a.put(o)
+        }
+        sp(c).edit().putString("t", a.toString()).apply()
+    }
+
+    fun find(c: Context, url: String): Tracked? = load(c).firstOrNull { it.url == url }
+
+    fun upsert(c: Context, t: Tracked) {
+        val l = load(c).toMutableList()
+        val i = l.indexOfFirst { it.url == t.url }
+        if (i >= 0) l[i] = t else l.add(0, t)
+        save(c, l)
+    }
+
+    fun remove(c: Context, url: String) = save(c, load(c).filter { it.url != url })
+
+    fun record(c: Context, url: String, p: Double): Tracked? {
+        val l = load(c).toMutableList()
+        val i = l.indexOfFirst { it.url == url }
+        if (i < 0) return null
+        val t = l[i]
+        val now = System.currentTimeMillis()
+        val lastPt = t.hist.lastOrNull()
+        val h = if (lastPt != null && lastPt.second == p && now - lastPt.first < 3_600_000L) t.hist
+        else (t.hist + (now to p)).takeLast(120)
+        val n = t.copy(prev = if (p != t.last) t.last else t.prev, last = p, hist = h)
+        l[i] = n
+        save(c, l)
+        return n
+    }
+}
+
+// ---------- background check + notification ----------
+
+fun checkAll(c: Context) {
+    for (t in Store.load(c)) {
+        try {
+            val m = kotlinx.coroutines.runBlocking { compare(t.title, null) }.firstOrNull() ?: continue
+            val old = Store.find(c, t.url)?.last ?: t.last
+            Store.record(c, t.url, m.price)
+            val drop = m.price < old - 0.5
+            val hit = t.target > 0 && m.price <= t.target && old > t.target
+            if (drop || hit) notifyDrop(c, t, m, old)
+        } catch (e: Exception) {
+        }
+    }
+}
+
+fun notifyDrop(c: Context, t: Tracked, m: Offer, old: Double) {
+    val nm = c.getSystemService(NotificationManager::class.java)
+    nm.createNotificationChannel(NotificationChannel("p", "Fiyat düşüşü", NotificationManager.IMPORTANCE_DEFAULT))
+    val i = Intent(c, MainActivity::class.java)
+        .putExtra("url", t.url)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    val pi = PendingIntent.getActivity(c, t.url.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val pct = if (old > 0) " (↓ %" + String.format(Locale.US, "%.1f", (1 - m.price / old) * 100) + ")" else ""
+    val n = Notification.Builder(c, "p")
+        .setSmallIcon(R.drawable.ic_stat)
+        .setContentTitle(t.title.take(60))
+        .setContentText(tl(m.price) + " · " + m.shop + pct)
+        .setContentIntent(pi)
+        .setAutoCancel(true)
+        .build()
+    nm.notify(t.url.hashCode(), n)
+}
+
+class CheckWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
+    override fun doWork(): Result {
+        checkAll(applicationContext)
+        return Result.success()
+    }
+}
