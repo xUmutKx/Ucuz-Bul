@@ -208,9 +208,9 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
         async(Dispatchers.IO) {
             try {
                 if (baseIsAkakce && base != null && basePrice != null) {
-                    Offer(baseShop ?: "Akakçe", basePrice, akakceLink(title), base.logo)
+                    Offer(baseShop ?: "Diğer satıcı", basePrice, akakceLink(title), base.logo)
                 } else {
-                    bestOf(search(shortQ(title)), title)?.let { Offer(it.shop ?: "Akakçe", it.price!!, akakceLink(title), it.logo) }
+                    bestOf(search(shortQ(title)), title)?.let { Offer(it.shop ?: "Diğer satıcı", it.price!!, akakceLink(title), it.logo) }
                 }
             } catch (e: Exception) {
                 null

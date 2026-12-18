@@ -121,10 +121,10 @@ fun App(open: MutableState<String?>) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
-                NavigationBar {
-                    listOf(Icons.Filled.Search to "Ara", Icons.Filled.Menu to "Kategoriler", Icons.Filled.Star to "Kampanya", Icons.Filled.ShoppingCart to "Sipariş", Icons.Filled.Settings to "Ayarlar")
+                NavigationBar(containerColor = Color.Black) {
+                    listOf(Icons.Filled.Search to "Ara", Icons.Filled.Menu to "Kategori", Icons.Filled.Star to "Kampanya", Icons.Filled.ShoppingCart to "Sipariş", Icons.Filled.Settings to "Ayarlar")
                         .forEachIndexed { i, (ic, l) ->
-                            NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(ic, l) }, label = { Text(l, maxLines = 1) })
+                            NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(ic, l) }, label = { Text(tr(l), maxLines = 1, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF2A2A2A), selectedIconColor = Color.White, selectedTextColor = Color.White))
                         }
                 }
             },
@@ -165,11 +165,11 @@ fun Pic(url: String?, size: Dp, letter: String) {
         Modifier
             .size(size)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (b != null) Color.White else MaterialTheme.colorScheme.surfaceVariant),
+            .background(if (b != null) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (b != null) {
-            Image(b.asImageBitmap(), null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+            Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             Text(
                 letter.uppercase(),
@@ -285,7 +285,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
     LaunchedEffect(preset) { if (!preset.isNullOrBlank()) { q = preset; go(preset) } }
 
     val pad = WindowInsets.systemBars.asPaddingValues()
-    val green = MaterialTheme.colorScheme.primary
+    val green = Color(0xFF69F0AE)
     val red = Color(0xFFFF6B6B)
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -294,8 +294,8 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
     ) {
         item {
             Column {
-                Text("Ucuz Bul", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("En ucuz fiyat, tek dokunuşta", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Ucuz Bul"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(tr("En ucuz fiyat, tek dokunuşta"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -303,7 +303,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
                 value = q,
                 onValueChange = { q = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Ürün ara…") },
+                placeholder = { Text(tr("Ürün ara…")) },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -342,7 +342,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
         } else {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Takip ettiklerim", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Takip ettiklerim"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (tracked.isNotEmpty()) {
                         TextButton(onClick = {
                             busy = true
@@ -351,7 +351,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
                                 tracked = Store.load(ctx)
                                 busy = false
                             }
-                        }) { Text("Yenile") }
+                        }) { Text(tr("Yenile")) }
                     }
                 }
             }
@@ -406,7 +406,7 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
     val best = offers.firstOrNull()
     val title = d?.title?.ifBlank { null } ?: sel.title.ifBlank { "Ürün" }
     val img = d?.img ?: sel.img
-    val green = MaterialTheme.colorScheme.primary
+    val green = Color(0xFF69F0AE)
     val cardColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
 
     LazyColumn(
@@ -430,25 +430,25 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = cardColors) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("EN UCUZ", color = green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("EN UCUZ"), color = green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(tl(best.price), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = green)
                         Text(best.shop, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { openUrl(ctx, best.link) }, Modifier.fillMaxWidth()) { Text("Mağazaya git") }
+                        Button(onClick = { openUrl(ctx, best.link) }, Modifier.fillMaxWidth()) { Text(tr("Mağazaya git")) }
                     }
                 }
             }
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = cardColors) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Fiyat takibi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(tr("Fiyat takibi"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         val t0 = tr
                         if (t0 != null && t0.hist.size >= 2) {
                             Spacer(Modifier.height(8.dp))
                             Chart(t0.hist, Modifier.fillMaxWidth().height(110.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("En düşük " + tl(t0.hist.minOf { it.second }), style = MaterialTheme.typography.labelSmall, color = green)
-                                Text("En yüksek " + tl(t0.hist.maxOf { it.second }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(tr("En düşük ") + tl(t0.hist.minOf { it.second }), style = MaterialTheme.typography.labelSmall, color = green)
+                                Text(tr("En yüksek ") + tl(t0.hist.maxOf { it.second }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -456,7 +456,7 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                             value = tgt,
                             onValueChange = { tgt = it.filter(Char::isDigit) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Hedef fiyat ₺ (isteğe bağlı)") },
+                            label = { Text(tr("Hedef fiyat ₺ (isteğe bağlı)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
@@ -483,7 +483,7 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                                 OutlinedButton(onClick = {
                                     Store.remove(ctx, sel.url)
                                     tr = null
-                                }) { Text("Bırak") }
+                                }) { Text(tr("Bırak")) }
                             }
                         }
                         if (tr == null) {
@@ -497,7 +497,7 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                     }
                 }
             }
-            item { Text("Tüm mağazalar (" + offers.size + ")", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item { Text(tr("Tüm mağazalar (") + offers.size + ")", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             items(offers) { o ->
                 Row(
                     Modifier
@@ -528,8 +528,8 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
         } else if (d != null) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Eşleşen mağaza bulunamadı.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { openUrl(ctx, "$BASE/arama/?q=" + java.net.URLEncoder.encode(title, "UTF-8")) }) { Text("Akakçe'de ara") }
+                    Text(tr("Eşleşen mağaza bulunamadı."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { openUrl(ctx, "$BASE/arama/?q=" + java.net.URLEncoder.encode(title, "UTF-8")) }) { Text(tr("Akakçe'de ara")) }
                 }
             }
         }

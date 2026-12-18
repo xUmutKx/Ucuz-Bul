@@ -168,8 +168,9 @@ object Img {
             var s = 1
             while (o.outWidth / s > 500) s *= 2
             val bm = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s })
-            if (bm != null) cache.put(url, bm)
-            bm
+            val out = if (bm != null) unwhite(bm) else null
+            if (out != null) cache.put(url, out)
+            out
         } catch (e: Exception) {
             null
         }
@@ -285,4 +286,32 @@ class CheckWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
         checkAll(applicationContext)
         return Result.success()
     }
+}
+
+/** Kenardan başlayıp bağlantılı beyaz arka planı şeffaf yapar. */
+fun unwhite(src: Bitmap): Bitmap {
+    val w = src.width
+    val h = src.height
+    val px = IntArray(w * h)
+    src.getPixels(px, 0, w, 0, 0, w, h)
+    fun white(c: Int) = ((c ushr 16) and 255) > 238 && ((c ushr 8) and 255) > 238 && (c and 255) > 238 || (c ushr 24) < 20
+    val seen = BooleanArray(w * h)
+    val q = IntArray(w * h)
+    var qs = 0
+    var qe = 0
+    fun push(i: Int) { if (!seen[i] && white(px[i])) { seen[i] = true; q[qe++] = i } }
+    for (x in 0 until w) { push(x); push((h - 1) * w + x) }
+    for (y in 0 until h) { push(y * w); push(y * w + w - 1) }
+    while (qs < qe) {
+        val i = q[qs++]
+        val x = i % w
+        val y = i / w
+        if (x > 0) push(i - 1)
+        if (x < w - 1) push(i + 1)
+        if (y > 0) push(i - w)
+        if (y < h - 1) push(i + w)
+    }
+    if (qe < w * h / 20) return src
+    for (i in 0 until qe) px[q[i]] = 0
+    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }

@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun CategoriesScreen(onPick: (String) -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp)) {
-        Text("Kategoriler", style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Kategoriler"), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(12.dp))
         LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             gitems(CATS) { (n, q) ->
@@ -41,14 +41,14 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            try { camps = sokCampaigns() } catch (e: Exception) { err = "Şok kampanyaları alınamadı"; camps = emptyList() }
+            try { camps = sokCampaigns() } catch (e: Exception) { err = tr("Şok kampanyaları alınamadı"); camps = emptyList() }
             deals = migrosCampaigns()
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Kampanya ve kuponlar", style = MaterialTheme.typography.headlineSmall) }
+        item { Text(tr("Kampanya ve kuponlar"), style = MaterialTheme.typography.headlineSmall) }
         item {
-            Text("Yeni üyelik/ilk sipariş indirimleri ve kuponlar hesaba bağlı; ilgili mağazada açılır.", style = MaterialTheme.typography.bodySmall)
+            Text(tr("Yeni üyelik/ilk sipariş indirimleri ve kuponlar hesaba bağlı; ilgili mağazada açılır."), style = MaterialTheme.typography.bodySmall)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,7 +68,7 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
                 }
             }
         }
-        if (deals.isNotEmpty()) item { Text("Migros indirimli", style = MaterialTheme.typography.titleMedium) }
+        if (deals.isNotEmpty()) item { Text(tr("Migros indirimli"), style = MaterialTheme.typography.titleMedium) }
         items(deals) { d ->
             Card(Modifier.fillMaxWidth().clickable { onPick(d.title) }) {
                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,10 +86,10 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
 fun OrderScreen() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Sipariş ve yemek", style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Sipariş ve yemek"), style = MaterialTheme.typography.headlineSmall)
         CartBlock()
         YemekBlock()
-        Text("Sipariş giriş/OTP/ödeme gerektirir; güvenlik için ilgili uygulama ya da sitede verilir.", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Sipariş giriş/OTP/ödeme gerektirir; güvenlik için ilgili uygulama ya da sitede verilir."), style = MaterialTheme.typography.bodySmall)
         LazyVerticalGrid(GridCells.Fixed(2), modifier = Modifier.height(312.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             gitems(ORDER) { (n, u) ->
                 Card(Modifier.fillMaxWidth().height(72.dp).clickable { openUrl(ctx, u) }) {
@@ -107,19 +107,20 @@ fun SettingsScreen() {
     var ttl by remember { mutableStateOf(sp.getLong("ttl", 30L)) }
     var msg by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Ayarlar", style = MaterialTheme.typography.headlineSmall)
-        Text("Önbellek süresi: $ttl dk")
+        Text(tr("Ayarlar"), style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Önbellek süresi: ") + ttl + " dk")
         Slider(ttl.toFloat(), { ttl = it.toLong(); sp.edit().putLong("ttl", ttl).apply(); TTL_MIN = ttl }, valueRange = 5f..240f)
-        Button(onClick = { CACHE?.listFiles()?.forEach { it.delete() }; msg = "Önbellek temizlendi" }) { Text("Önbelleği temizle") }
-        Button(onClick = { (ctx as? MainActivity)?.askNotif(); msg = "Bildirim izni istendi" }) { Text("Bildirim izni") }
-        Text("Konum (yemek araması için)", style = MaterialTheme.typography.titleSmall)
+        Button(onClick = { LANG = if (LANG == "en") "tr" else "en"; sp.edit().putString("lang", LANG).apply(); msg = LANG }) { Text(tr("Dil: Türkçe / English")) }
+        Button(onClick = { CACHE?.listFiles()?.forEach { it.delete() }; msg = tr("Önbellek temizlendi") }) { Text(tr("Önbelleği temizle")) }
+        Button(onClick = { (ctx as? MainActivity)?.askNotif(); msg = tr("Bildirim izni istendi") }) { Text(tr("Bildirim izni")) }
+        Text(tr("Konum (yemek araması için)"), style = MaterialTheme.typography.titleSmall)
         var lat by remember { mutableStateOf(sp.getFloat("lat", 39.93f).toString()) }
         var lon by remember { mutableStateOf(sp.getFloat("lon", 32.86f).toString()) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(lat, { lat = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lat", v).apply() } }, Modifier.weight(1f), label = { Text("Enlem") }, singleLine = true)
-            OutlinedTextField(lon, { lon = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lon", v).apply() } }, Modifier.weight(1f), label = { Text("Boylam") }, singleLine = true)
+            OutlinedTextField(lat, { lat = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lat", v).apply() } }, Modifier.weight(1f), label = { Text(tr("Enlem")) }, singleLine = true)
+            OutlinedTextField(lon, { lon = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lon", v).apply() } }, Modifier.weight(1f), label = { Text(tr("Boylam")) }, singleLine = true)
         }
-        Text("Arka plan fiyat kontrolü: 3 saatte bir, düşüşte bildirim.", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Arka plan fiyat kontrolü: 3 saatte bir, düşüşte bildirim."), style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg)
     }
 }
@@ -149,27 +150,27 @@ object Cart {
 fun CartBlock() {
     val ctx = LocalContext.current
     var l by remember { mutableStateOf(Cart.load(ctx)) }
-    Text("Sepetim", style = MaterialTheme.typography.titleMedium)
-    if (l.isEmpty()) Text("Boş. Ürün detayında mağaza satırındaki sepet ikonuna dokun.", style = MaterialTheme.typography.bodySmall)
+    Text(tr("Sepetim"), style = MaterialTheme.typography.titleMedium)
+    if (l.isEmpty()) Text(tr("Boş. Ürün detayında mağaza satırındaki sepet ikonuna dokun."), style = MaterialTheme.typography.bodySmall)
     l.forEach { x ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable { openUrl(ctx, x.link) }) {
                 Text(x.title, maxLines = 2)
                 Text(x.shop + " • " + x.qty + " x " + tl(x.price), style = MaterialTheme.typography.labelSmall)
             }
-            TextButton(onClick = { l = l.map { if (it === x) it.copy(qty = it.qty + 1) else it }; Cart.save(ctx, l) }) { Text("+") }
-            TextButton(onClick = { l = l.mapNotNull { if (it === x) (if (it.qty > 1) it.copy(qty = it.qty - 1) else null) else it }; Cart.save(ctx, l) }) { Text("-") }
+            TextButton(onClick = { l = l.map { if (it === x) it.copy(qty = it.qty + 1) else it }; Cart.save(ctx, l) }) { Text(tr("+")) }
+            TextButton(onClick = { l = l.mapNotNull { if (it === x) (if (it.qty > 1) it.copy(qty = it.qty - 1) else null) else it }; Cart.save(ctx, l) }) { Text(tr("-")) }
         }
     }
     if (l.isNotEmpty()) {
         l.groupBy { it.shop }.forEach { (s, xs) ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(s + ": " + tl(xs.sumOf { it.price * it.qty }), Modifier.weight(1f))
-                TextButton(onClick = { openUrl(ctx, xs.first().link) }) { Text("Mağazada aç") }
+                TextButton(onClick = { openUrl(ctx, xs.first().link) }) { Text(tr("Mağazada aç")) }
             }
         }
-        Text("Toplam: " + tl(l.sumOf { it.price * it.qty }), style = MaterialTheme.typography.titleMedium)
-        TextButton(onClick = { l = emptyList(); Cart.save(ctx, l) }) { Text("Sepeti boşalt") }
+        Text(tr("Toplam: ") + tl(l.sumOf { it.price * it.qty }), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { l = emptyList(); Cart.save(ctx, l) }) { Text(tr("Sepeti boşalt")) }
     }
 }
 
@@ -181,18 +182,18 @@ fun YemekBlock() {
     var q by remember { mutableStateOf("") }
     var res by remember { mutableStateOf<List<Camp>?>(null) }
     var msg by remember { mutableStateOf("") }
-    Text("Yemek ara", style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("lahmacun, burger...") })
+    Text(tr("Yemek ara"), style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("lahmacun, burger...")) })
     Button(onClick = {
         if (q.isBlank()) return@Button
-        msg = "Aranıyor..."; res = null
+        msg = tr("Aranıyor..."); res = null
         scope.launch(Dispatchers.IO) {
             try {
                 val r = yemekAra(q, sp.getFloat("lat", 39.93f).toDouble(), sp.getFloat("lon", 32.86f).toDouble())
-                res = r; msg = if (r.isEmpty()) "Sonuç yok (servis giriş isteyebilir)" else ""
+                res = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else ""
             } catch (e: Exception) { res = emptyList(); msg = "Yemek servisi cevap vermedi: " + (e.message ?: "") }
         }
-    }) { Text("Ara") }
+    }) { Text(tr("Ara")) }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
     res?.forEach { c ->
         Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, c.link) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {

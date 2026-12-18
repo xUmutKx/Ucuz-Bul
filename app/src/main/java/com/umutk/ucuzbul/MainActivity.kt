@@ -25,15 +25,21 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 
 val Scheme = darkColorScheme(
-    primary = Color(0xFF69F0AE),
+    primary = Color.White,
     onPrimary = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0D0D0D),
+    surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF151515),
+    surfaceContainerHighest = Color(0xFF181818),
+    surfaceTint = Color.Black,
     background = Color.Black,
     onBackground = Color(0xFFE6E6E6),
     surface = Color.Black,
     onSurface = Color(0xFFE6E6E6),
-    surfaceVariant = Color(0xFF161616),
+    surfaceVariant = Color(0xFF141414),
     onSurfaceVariant = Color(0xFFB0B0B0),
-    secondaryContainer = Color(0xFF1F2A24),
+    secondaryContainer = Color(0xFF2A2A2A),
     onSecondaryContainer = Color.White,
     outline = Color(0xFF3A3A3A),
 )
@@ -54,6 +60,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        LANG = getSharedPreferences("u", MODE_PRIVATE).getString("lang", LANG) ?: LANG
         CACHE = java.io.File(cacheDir, "http").also { it.mkdirs() }
         TTL_MIN = getSharedPreferences("u", MODE_PRIVATE).getLong("ttl", 30L)
         open.value = intent.getStringExtra("url")
