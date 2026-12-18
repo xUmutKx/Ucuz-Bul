@@ -316,24 +316,72 @@ fun unwhite(src: Bitmap): Bitmap {
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
 
-/** Akakçe ürün sayfasını (api.akakce.com/p/?kod) yerel olarak çözümleyip tüm satıcı fiyatlarını çıkarır. WebView yok. */
+var LAST_AK_HTML: String? = null
+var LAST_AK_ERR: String? = null
+var LAST_BR_HTML: String? = null
+
+private val SELLER_KEYS = listOf("vdName", "sellerName", "merchantName", "vendorName", "storeName", "shopName", "vName")
+
+private fun rowShop(el: org.jsoup.nodes.Element): String? {
+    el.select("img[alt]").map { it.attr("alt").trim().removeSuffix(" logo").removeSuffix(" Logo").trim() }
+        .firstOrNull { it.length in 2..30 && !it.contains(" ürün", true) }?.let { return it }
+    el.select("[class*=v_], [class*=seller], [class*=vd], [class*=shop], [class*=store], [class*=merchant]")
+        .map { it.ownText().trim() }.firstOrNull { it.length in 2..30 && prices(it).isEmpty() }?.let { return it }
+    return null
+}
+
+/** Akakçe ürün sayfasını yerel çözümleyip tüm satıcı fiyatlarını çıkarır. WebView yok. */
 fun akakceOffers(url: String): List<Offer> {
-    if (!url.contains("/p/?")) return emptyList()
-    val doc = org.jsoup.Jsoup.parse(String(http(url, mapOf("Accept" to "text/html")), Charsets.UTF_8), "https://api.akakce.com/")
+    LAST_AK_ERR = null
+    if (!url.contains("akakce")) return emptyList()
+    val html = try { String(http(url, mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "tr-TR,tr")), Charsets.UTF_8) }
+    catch (e: Exception) { LAST_AK_ERR = e.message ?: e.toString(); throw e }
+    LAST_AK_HTML = html
     val out = LinkedHashMap<String, Offer>()
-    for (el in doc.select("li, tr, a, div")) {
-        if (el.select("li, tr, div").size > 6) continue
-        val img = el.selectFirst("img") ?: continue
-        val txt = el.text()
-        val p = prices(txt).firstOrNull { it > 0 } ?: continue
-        val shop = (img.attr("alt").ifBlank { img.attr("title") }).trim().removeSuffix(" logo").trim()
-        if (shop.isBlank() || shop.length > 30) continue
-        val src = img.absUrl("src").ifBlank { img.absUrl("data-src") }
+    // 1) sayfadaki JSON nesneleri
+    for (m in Regex("\\{[^{}]{0,1500}\\}").findAll(html)) {
+        val s = m.value
+        if (SELLER_KEYS.none { s.contains("\"" + it + "\"") }) continue
+        try {
+            val o = JSONObject(s)
+            val shop = SELLER_KEYS.firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() } } ?: continue
+            val p = listOf("price", "fiyat", "p", "salePrice", "amount").firstNotNullOfOrNull { k -> num(o.opt(k)) } ?: continue
+            val link = listOf("url", "link", "href").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.startsWith("http") } } ?: url
+            out.putIfAbsent(shop, Offer(shop, p, link, null))
+        } catch (e: Exception) {}
+    }
+    // 2) HTML satırları
+    val doc = org.jsoup.Jsoup.parse(html, if (url.contains("api.akakce")) "https://api.akakce.com/" else "https://www.akakce.com/")
+    val rows = doc.select("#PL > li, ul[id*=PL] > li, [class*=pl_] li, li, tr")
+    for (el in rows) {
+        if (el.select("li, tr").size > 2) continue
+        val p = prices(el.text()).firstOrNull { it > 0 } ?: continue
+        val shop = rowShop(el) ?: continue
+        val img = el.selectFirst("img")
+        val src = img?.absUrl("src")?.ifBlank { img.absUrl("data-src") }
         val a = if (el.tagName() == "a") el else el.selectFirst("a[href]")
         val link = a?.absUrl("href")?.takeIf { it.startsWith("http") } ?: url
-        if (!out.containsKey(shop)) out[shop] = Offer(shop, p, link, src.ifBlank { null })
+        out.putIfAbsent(shop, Offer(shop, p, link, src?.ifBlank { null }))
     }
-    return out.values.toList()
+    return out.values.filter { !it.shop.equals("akakçe", true) && !it.shop.equals("akakce", true) }
+}
+
+/** Hata ayıklama: sayfayı İndirilenler klasörüne kaydeder. */
+fun saveDownload(ctx: android.content.Context, name: String, text: String): String {
+    val bytes = text.toByteArray()
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val v = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/html")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/")
+        }
+        val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("kaydedilemedi")
+        ctx.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        return "İndirilenler/$name"
+    }
+    val f = java.io.File(ctx.getExternalFilesDir(null), name)
+    f.writeBytes(bytes)
+    return f.absolutePath
 }
 
 val BROS = listOf("BİM" to "bim", "A101" to "a101", "Şok" to "sok", "Migros" to "migros", "CarrefourSA" to "carrefoursa", "Metro" to "metro-tr", "Hakmar" to "hakmarexpress")
@@ -342,9 +390,10 @@ val BROS = listOf("BİM" to "bim", "A101" to "a101", "Şok" to "sok", "Migros" t
 fun brosur(slug: String, shop: String): List<Item> {
     var doc: org.jsoup.nodes.Document? = null
     for (h in listOf("https://www.akakce.com", "https://api.akakce.com")) {
-        try { doc = org.jsoup.Jsoup.parse(String(http("$h/brosurler/$slug", mapOf("Accept" to "text/html")), Charsets.UTF_8), "$h/"); break } catch (e: Exception) {}
+        try { doc = org.jsoup.Jsoup.parse(String(http("$h/brosurler/$slug", mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "tr-TR,tr")), Charsets.UTF_8), "$h/"); break } catch (e: Exception) { LAST_AK_ERR = e.message }
     }
-    val dd = doc ?: throw Exception("Broşür sayfası açılmadı")
+    val dd = doc ?: throw Exception("Broşür sayfası açılmadı: " + (LAST_AK_ERR ?: ""))
+    LAST_BR_HTML = dd.outerHtml()
     val out = LinkedHashMap<String, Item>()
     for (el in dd.select("li, article, a, div")) {
         if (el.select("li, article, div").size > 8) continue

@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,8 +26,12 @@ fun CategoriesScreen(onPick: (String) -> Unit) {
         Spacer(Modifier.height(12.dp))
         LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             gitems(CATS) { (n, q) ->
-                Card(Modifier.fillMaxWidth().height(80.dp).clickable { onPick(q) }) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(n, maxLines = 2) }
+                Card(Modifier.fillMaxWidth().height(92.dp).clickable { onPick(q) }) {
+                    Column(Modifier.fillMaxSize().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(n.substringBefore(" "), fontSize = 28.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(n.substringAfter(" "), maxLines = 1, fontSize = 13.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
             }
         }
@@ -69,12 +74,16 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
                         FilterChip(selected = sel == n, onClick = {
                             sel = n; m = "..."; list = emptyList()
                             sc.launch(Dispatchers.IO) {
-                                try { list = brosur(slug, n); m = if (list.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else "" } catch (x: Exception) { m = x.message ?: "Hata" }
+                                try { list = brosur(slug, n); m = if (list.isEmpty()) "Broşür sayfası açıldı ama ürün çıkarılamadı" else "" } catch (x: Exception) { m = x.message ?: "Hata" }
                             }
                         }, label = { Text(n) })
                     }
                 }
                 if (m.isNotEmpty()) Text(m, style = MaterialTheme.typography.bodySmall)
+                if (m.isNotEmpty() && LAST_BR_HTML != null) TextButton(onClick = {
+                    val r = try { saveDownload(ctx, "brosur_" + System.currentTimeMillis() / 1000 + ".html", LAST_BR_HTML!!) } catch (x: Exception) { "Hata: " + x.message }
+                    android.widget.Toast.makeText(ctx, r, android.widget.Toast.LENGTH_LONG).show()
+                }) { Text("Broşür sayfasını kaydet (düzeltme için)") }
                 list.take(60).forEach { d ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(d.title) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Pic(d.img, 48.dp, "B")

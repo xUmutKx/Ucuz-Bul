@@ -239,6 +239,7 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
     }
     val list = jobs.awaitAll().filterNotNull().toMutableList()
     list.addAll(extra.filter { x -> list.none { it.shop.equals(x.shop, true) } })
+    if (extra.isNotEmpty()) list.removeAll { it.shop == "Diğer satıcı" }
     if (base != null && basePrice != null && !baseIsAkakce && list.none { it.shop == baseShop }) {
         list.add(Offer(baseShop ?: "Mağaza", basePrice, base.url, base.logo))
     }

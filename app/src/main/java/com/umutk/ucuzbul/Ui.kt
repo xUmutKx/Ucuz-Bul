@@ -502,6 +502,16 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                 }
             }
             item { Text(tr("Tüm mağazalar (") + offers.size + ")", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            if (offers.size <= 2) item {
+                Column {
+                    Text(if (LAST_AK_ERR != null) "Akakçe satıcı listesi açılmadı: " + LAST_AK_ERR else "Akakçe sayfasından satıcı çıkarılamadı.", style = MaterialTheme.typography.bodySmall)
+                    val h = LAST_AK_HTML
+                    if (h != null) TextButton(onClick = {
+                        val r = try { saveDownload(ctx, "akakce_" + System.currentTimeMillis() / 1000 + ".html", h) } catch (e: Exception) { "Hata: " + e.message }
+                        android.widget.Toast.makeText(ctx, r, android.widget.Toast.LENGTH_LONG).show()
+                    }) { Text("Akakçe sayfasını kaydet (düzeltme için)") }
+                }
+            }
             items(offers) { o ->
                 Row(
                     Modifier
