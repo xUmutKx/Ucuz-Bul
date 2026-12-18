@@ -41,7 +41,7 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            try { camps = sokCampaigns() } catch (e: Exception) { err = tr("Şok kampanyaları alınamadı"); camps = emptyList() }
+            camps = emptyList()
             deals = migrosCampaigns()
         }
     }
