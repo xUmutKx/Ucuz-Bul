@@ -41,6 +41,13 @@ val SRC = listOf(
         { q -> "https://www.sokmarket.com.tr/arama?q=$q" },
         "https://www.sokmarket.com.tr",
     ),
+    Src("Hepsiburada", "hepsiburada.com", { q -> "https://www.hepsiburada.com/ara?q=$q" }, { q -> "https://www.hepsiburada.com/ara?q=$q" }, "https://productimages.hepsiburada.net"),
+    Src("n11", "n11.com", { q -> "https://www.n11.com/arama?q=$q" }, { q -> "https://www.n11.com/arama?q=$q" }, "https://n11scdn.akamaized.net"),
+    Src("PTT AVM", "pttavm.com", { q -> "https://www.pttavm.com/arama?q=$q" }, { q -> "https://www.pttavm.com/arama?q=$q" }, "https://cdn.pttavm.com"),
+    Src("Çiçeksepeti", "ciceksepeti.com", { q -> "https://www.ciceksepeti.com/arama?query=$q" }, { q -> "https://www.ciceksepeti.com/arama?query=$q" }, "https://cdn03.ciceksepeti.com"),
+    Src("Teknosa", "teknosa.com", { q -> "https://www.teknosa.com/arama/?s=$q" }, { q -> "https://www.teknosa.com/arama/?s=$q" }, "https://cdn.teknosa.com"),
+    Src("MediaMarkt", "mediamarkt.com.tr", { q -> "https://www.mediamarkt.com.tr/tr/search.html?query=$q" }, { q -> "https://www.mediamarkt.com.tr/tr/search.html?query=$q" }, "https://assets.mmsrg.com"),
+    Src("Vatan", "vatanbilgisayar.com", { q -> "https://www.vatanbilgisayar.com/arama/$q/" }, { q -> "https://www.vatanbilgisayar.com/arama/$q/" }, "https://cdn.vatanbilgisayar.com"),
     Src(
         "Trendyol", "trendyol.com",
         { q -> "https://public.trendyol.com/discovery-web-searchgw-service/v2/api/infinite-scroll/sr?q=$q&pi=1" },

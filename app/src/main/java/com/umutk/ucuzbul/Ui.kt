@@ -122,7 +122,7 @@ fun App(open: MutableState<String?>) {
         Scaffold(
             bottomBar = {
                 NavigationBar(containerColor = Color.Black) {
-                    listOf(Icons.Filled.Search to "Ara", Icons.Filled.Menu to "Kategori", Icons.Filled.Star to "Kampanya", Icons.Filled.ShoppingCart to "Sipariş", Icons.Filled.Settings to "Ayarlar")
+                    listOf(Icons.Filled.Search to "Ara", Icons.Filled.Menu to "Kategori", Icons.Filled.Star to "Kampanya", Icons.Filled.ShoppingCart to "Sipariş")
                         .forEachIndexed { i, (ic, l) ->
                             NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(ic, l) }, label = { Text(tr(l), maxLines = 1, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF2A2A2A), selectedIconColor = Color.White, selectedTextColor = Color.White))
                         }
@@ -130,12 +130,16 @@ fun App(open: MutableState<String?>) {
             },
         ) { pad ->
             Box(Modifier.padding(pad)) {
+                if (tab == 4) BackHandler { tab = 0 }
                 when (tab) {
                     0 -> Home(ver, preset) { sel = it }
                     1 -> CategoriesScreen { preset = it; tab = 0 }
                     2 -> CampaignsScreen { preset = it; tab = 0 }
                     3 -> OrderScreen()
                     else -> SettingsScreen()
+                }
+                if (tab != 4) IconButton(onClick = { tab = 4 }, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
+                    Icon(Icons.Filled.Settings, tr("Ayarlar"), tint = Color.White)
                 }
             }
         }
