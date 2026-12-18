@@ -38,6 +38,7 @@ val EN = mapOf(
     "lahmacun, burger..." to "pizza, burger...",
     "Önbelleği temizle" to "Clear cache",
     "Ürün ara…" to "Search products…",
+    "En ucuz yemek" to "Cheapest dish",
     "Kategori" to "Category",
     "Kampanya" to "Deals",
     "Sipariş" to "Order",

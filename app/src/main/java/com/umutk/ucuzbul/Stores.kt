@@ -179,7 +179,7 @@ suspend fun searchAll(q: String): List<Item> = coroutineScope {
 
 // ---------- ürün eşleştirme ----------
 
-private fun fold(s: String): String = s.lowercase(Locale.forLanguageTag("tr-TR"))
+fun fold(s: String): String = s.lowercase(Locale.forLanguageTag("tr-TR"))
     .replace('ç', 'c').replace('ş', 's').replace('ğ', 'g').replace('ı', 'i')
     .replace('ö', 'o').replace('ü', 'u').replace('â', 'a').replace('î', 'i').replace('û', 'u')
 
@@ -307,7 +307,7 @@ val ORDER = listOf(
 )
 
 // ---------- yemek (Trendyol Go / Getir Yemek, APK'dan: MealSearchService restaurants/search) ----------
-private fun restWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
+fun restWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
     if (d > 10) return
     if (n is JSONObject) {
         if (n.optString("name").length > 2 && (n.has("restaurantId") || n.has("id")) && (n.has("minAmount") || n.has("ratingDescription") || n.has("imageUrl") || n.has("logoUrl") || n.has("distance"))) out.add(n)
@@ -326,4 +326,53 @@ fun yemekAra(q: String, lat: Double, lon: Double): List<Camp> {
         val min = o.opt("minAmount")?.let { num(it) }
         Camp(o.optString("name"), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), imgIn(o, s), "https://www.trendyol.com/yemek", "Trendyol Go Yemek")
     }.distinctBy { it.title }
+}
+
+
+// ---------- en ucuz yemek: Trendyol Go menüleri + Migros Yemek, yemek bazında fiyat sıralaması ----------
+private const val TGO = "https://api.tgoapis.com/"
+private val FOODH = mapOf("Accept" to "application/json")
+
+private fun dishesIn(j: Any?, q: List<String>, shop: String, rest: String, link: String, out: MutableList<Item>) {
+    val c = ArrayList<JSONObject>()
+    walkS(j, c)
+    val s = Src(shop, "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
+    for (o in c) {
+        val t = nameOf(o) ?: continue
+        val p = priceOf(o) ?: continue
+        if (p > 5000 || (q.isNotEmpty() && score(q, toks(t + " " + rest)) < 0.5)) continue
+        out.add(Item(t + " · " + rest, link, p, imgIn(o, s), shop, null))
+    }
+}
+
+fun enUcuzYemek(q: String, lat: Double, lon: Double): List<Item> {
+    val out = ArrayList<Item>()
+    val qt = toks(q)
+    val e = URLEncoder.encode(q, "UTF-8")
+    try {
+        val rs = yemekAra(q, lat, lon)
+        // restoran kimlikleri için ham yanıtı yeniden oku (önbellekten gelir)
+        val raw = jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantsearch-santral/restaurants/search?latitude=$lat&longitude=$lon&searchQuery=$e&searchText=$e&query=$e", FOODH), Charsets.UTF_8))
+        val l = ArrayList<JSONObject>()
+        restWalk(raw, l)
+        for (o in l.take(8)) {
+            val id = o.opt("restaurantId")?.toString() ?: o.opt("id")?.toString() ?: continue
+            val name = o.optString("name")
+            try {
+                val m = jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantdetail-santral/restaurants/$id?latitude=$lat&longitude=$lon", FOODH), Charsets.UTF_8))
+                dishesIn(m, qt, "Trendyol Go", name, "https://www.trendyol.com/yemek", out)
+            } catch (x: Exception) {
+            }
+        }
+        if (out.isEmpty()) rs.forEach { out.add(Item(it.title, it.link, null, it.img, "Trendyol Go", null)) }
+    } catch (x: Exception) {
+    }
+    try {
+        val j = jsonOf(String(http("https://rest.migros.com.tr/food-bff/api/search/food?query=$e&page=1", FOODH), Charsets.UTF_8))
+        dishesIn(j, qt, "Migros Yemek", "", "https://www.migros.com.tr/yemek", out)
+    } catch (x: Exception) {
+    }
+    // aynı yemek+restoran farklı kaynaklarda ise en ucuz olanı tut
+    return out.groupBy { fold(it.title) }.map { (_, v) -> v.minByOrNull { it.price ?: Double.MAX_VALUE }!! }
+        .sortedBy { it.price ?: Double.MAX_VALUE }
 }

@@ -182,6 +182,7 @@ fun YemekBlock() {
     var q by remember { mutableStateOf("") }
     var res by remember { mutableStateOf<List<Camp>?>(null) }
     var msg by remember { mutableStateOf("") }
+    var dishes by remember { mutableStateOf<List<Item>?>(null) }
     Text(tr("Yemek ara"), style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("lahmacun, burger...")) })
     Button(onClick = {
@@ -194,7 +195,25 @@ fun YemekBlock() {
             } catch (e: Exception) { res = emptyList(); msg = "Yemek servisi cevap vermedi: " + (e.message ?: "") }
         }
     }) { Text(tr("Ara")) }
+    Button(onClick = {
+        if (q.isBlank()) return@Button
+        msg = tr("Aranıyor..."); dishes = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                val r = enUcuzYemek(q, sp.getFloat("lat", 39.93f).toDouble(), sp.getFloat("lon", 32.86f).toDouble())
+                dishes = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else ""
+            } catch (e: Exception) { dishes = emptyList(); msg = "Hata: " + (e.message ?: "") }
+        }
+    }) { Text(tr("En ucuz yemek")) }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
+    dishes?.forEach { d ->
+        Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, d.url) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pic(d.img, 48.dp, "Y")
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) { Text(d.title, maxLines = 2); Text(d.shop ?: "", style = MaterialTheme.typography.labelSmall) }
+            d.price?.let { Text(tl(it), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+        }
+    }
     res?.forEach { c ->
         Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, c.link) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Pic(c.img, 48.dp, "Y")
