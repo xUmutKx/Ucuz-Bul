@@ -335,3 +335,25 @@ fun akakceOffers(url: String): List<Offer> {
     }
     return out.values.toList()
 }
+
+val BROS = listOf("BİM" to "bim", "A101" to "a101", "Şok" to "sok", "Migros" to "migros", "CarrefourSA" to "carrefoursa", "Metro" to "metro-tr", "Hakmar" to "hakmarexpress")
+
+/** Akakçe aktüel/broşür sayfasını yerel çözümler (WebView yok). Sayfa yapısı doğrulanmadı: görsel+fiyat içeren kutuları alır. */
+fun brosur(slug: String, shop: String): List<Item> {
+    var doc: org.jsoup.nodes.Document? = null
+    for (h in listOf("https://www.akakce.com", "https://api.akakce.com")) {
+        try { doc = org.jsoup.Jsoup.parse(String(http("$h/brosurler/$slug", mapOf("Accept" to "text/html")), Charsets.UTF_8), "$h/"); break } catch (e: Exception) {}
+    }
+    val dd = doc ?: throw Exception("Broşür sayfası açılmadı")
+    val out = LinkedHashMap<String, Item>()
+    for (el in dd.select("li, article, a, div")) {
+        if (el.select("li, article, div").size > 8) continue
+        val img = el.selectFirst("img") ?: continue
+        val p = prices(el.text()).firstOrNull() ?: continue
+        val name = (img.attr("alt").ifBlank { el.text().replace(Regex("[0-9.,]+\\s*(TL|₺).*"), "") }).trim()
+        if (name.length < 3) continue
+        val a = if (el.tagName() == "a") el else el.selectFirst("a[href]")
+        out.putIfAbsent(name, Item(name, a?.absUrl("href")?.takeIf { it.startsWith("http") } ?: ("https://www.akakce.com/brosurler/" + slug), p, img.absUrl("src").ifBlank { img.absUrl("data-src") }.ifBlank { null }, shop, null))
+    }
+    return out.values.toList()
+}

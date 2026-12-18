@@ -39,6 +39,7 @@ val EN = mapOf(
     "Önbelleği temizle" to "Clear cache",
     "Ürün ara…" to "Search products…",
     "En ucuz yemek" to "Cheapest dish",
+    "Broşürler (Akakçe aktüel)" to "Brochures (Akakçe deals)",
     "Kategori" to "Category",
     "Kampanya" to "Deals",
     "Sipariş" to "Order",

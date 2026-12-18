@@ -57,6 +57,34 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
                 }
             }
         }
+        item {
+            var sel by remember { mutableStateOf<String?>(null) }
+            var list by remember { mutableStateOf<List<Item>>(emptyList()) }
+            var m by remember { mutableStateOf("") }
+            val sc = rememberCoroutineScope()
+            Column {
+                Text(tr("Broşürler (Akakçe aktüel)"), style = MaterialTheme.typography.titleMedium)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(BROS) { (n, slug) ->
+                        FilterChip(selected = sel == n, onClick = {
+                            sel = n; m = "..."; list = emptyList()
+                            sc.launch(Dispatchers.IO) {
+                                try { list = brosur(slug, n); m = if (list.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else "" } catch (x: Exception) { m = x.message ?: "Hata" }
+                            }
+                        }, label = { Text(n) })
+                    }
+                }
+                if (m.isNotEmpty()) Text(m, style = MaterialTheme.typography.bodySmall)
+                list.take(60).forEach { d ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(d.title) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Pic(d.img, 48.dp, "B")
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) { Text(d.title, maxLines = 2) }
+                        d.price?.let { Text(tl(it)) }
+                    }
+                }
+            }
+        }
         if (camps == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         err?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error) } }
         items(camps ?: emptyList()) { c ->
