@@ -17,12 +17,21 @@ android {
         resourceConfigurations += listOf("tr", "en")
     }
 
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("ucuzbul.jks")
+            storePassword = "ucuzbul123"
+            keyAlias = "ucuzbul"
+            keyPassword = "ucuzbul123"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 
