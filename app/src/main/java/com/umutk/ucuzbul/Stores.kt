@@ -62,7 +62,7 @@ private val NAMEK = listOf("name", "title", "displayName", "productName")
 private val PRICEK = listOf("salePrice", "discountedPrice", "sellingPrice", "shownPrice", "currentPrice", "price", "regularPrice", "amount", "value", "prices")
 private val IMG = Regex("""^((https?:)?//|/)\S+\.(jpg|jpeg|png|webp)(\?\S*)?$""", RegexOption.IGNORE_CASE)
 
-private fun num(v: Any?): Double? = when (v) {
+fun num(v: Any?): Double? = when (v) {
     is Number -> v.toDouble().takeIf { it > 0 }
     is String -> {
         val s = v.replace("TL", "").replace("₺", "").trim()
