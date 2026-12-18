@@ -287,3 +287,25 @@ val ORDER = listOf(
     "Şok" to "https://www.sokmarket.com.tr", "A101 Kapıda" to "https://www.a101.com.tr/kapida",
     "Trendyol Go" to "https://www.trendyol.com/go", "Yemeksepeti" to "https://www.yemeksepeti.com",
 )
+
+// ---------- yemek (Trendyol Go / Getir Yemek, APK'dan: MealSearchService restaurants/search) ----------
+private fun restWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
+    if (d > 10) return
+    if (n is JSONObject) {
+        if (n.optString("name").length > 2 && (n.has("restaurantId") || n.has("id")) && (n.has("minAmount") || n.has("ratingDescription") || n.has("imageUrl") || n.has("logoUrl") || n.has("distance"))) out.add(n)
+        else { val k = n.keys(); while (k.hasNext()) restWalk(n.opt(k.next()), out, d + 1) }
+    } else if (n is JSONArray) for (i in 0 until n.length()) restWalk(n.opt(i), out, d + 1)
+}
+
+fun yemekAra(q: String, lat: Double, lon: Double): List<Camp> {
+    val e = URLEncoder.encode(q, "UTF-8")
+    val u = "https://api.tgoapis.com/meal-mmrestaurant-sfxrestaurantsearch-santral/restaurants/search?latitude=$lat&longitude=$lon&searchQuery=$e&searchText=$e&query=$e"
+    val j = jsonOf(String(http(u, mapOf("Accept" to "application/json", "x-correlationid" to java.util.UUID.randomUUID().toString())), Charsets.UTF_8))
+    val l = ArrayList<JSONObject>()
+    restWalk(j, l)
+    val s = Src("Yemek", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
+    return l.map { o ->
+        val min = o.opt("minAmount")?.let { num(it) }
+        Camp(o.optString("name"), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), imgIn(o, s), "https://www.trendyol.com/yemek", "Trendyol Go Yemek")
+    }.distinctBy { it.title }
+}

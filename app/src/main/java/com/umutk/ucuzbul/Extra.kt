@@ -1,6 +1,7 @@
 package com.umutk.ucuzbul
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -83,10 +85,12 @@ fun CampaignsScreen(onPick: (String) -> Unit) {
 @Composable
 fun OrderScreen() {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Sipariş ve yemek", style = MaterialTheme.typography.headlineSmall)
+        CartBlock()
+        YemekBlock()
         Text("Sipariş giriş/OTP/ödeme gerektirir; güvenlik için ilgili uygulama ya da sitede verilir.", style = MaterialTheme.typography.bodySmall)
-        LazyVerticalGrid(GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(2), modifier = Modifier.height(312.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             gitems(ORDER) { (n, u) ->
                 Card(Modifier.fillMaxWidth().height(72.dp).clickable { openUrl(ctx, u) }) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(n) }
@@ -108,7 +112,93 @@ fun SettingsScreen() {
         Slider(ttl.toFloat(), { ttl = it.toLong(); sp.edit().putLong("ttl", ttl).apply(); TTL_MIN = ttl }, valueRange = 5f..240f)
         Button(onClick = { CACHE?.listFiles()?.forEach { it.delete() }; msg = "Önbellek temizlendi" }) { Text("Önbelleği temizle") }
         Button(onClick = { (ctx as? MainActivity)?.askNotif(); msg = "Bildirim izni istendi" }) { Text("Bildirim izni") }
+        Text("Konum (yemek araması için)", style = MaterialTheme.typography.titleSmall)
+        var lat by remember { mutableStateOf(sp.getFloat("lat", 39.93f).toString()) }
+        var lon by remember { mutableStateOf(sp.getFloat("lon", 32.86f).toString()) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(lat, { lat = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lat", v).apply() } }, Modifier.weight(1f), label = { Text("Enlem") }, singleLine = true)
+            OutlinedTextField(lon, { lon = it; it.toFloatOrNull()?.let { v -> sp.edit().putFloat("lon", v).apply() } }, Modifier.weight(1f), label = { Text("Boylam") }, singleLine = true)
+        }
         Text("Arka plan fiyat kontrolü: 3 saatte bir, düşüşte bildirim.", style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg)
+    }
+}
+
+data class Line(val title: String, val shop: String, val price: Double, val link: String, val qty: Int)
+
+object Cart {
+    private fun sp(c: android.content.Context) = c.getSharedPreferences("u", android.content.Context.MODE_PRIVATE)
+    fun load(c: android.content.Context): List<Line> = try {
+        val a = org.json.JSONArray(sp(c).getString("cart", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); Line(o.getString("t"), o.getString("s"), o.getDouble("p"), o.getString("l"), o.getInt("q")) }
+    } catch (e: Exception) { emptyList() }
+    fun save(c: android.content.Context, l: List<Line>) {
+        val a = org.json.JSONArray()
+        l.forEach { a.put(org.json.JSONObject().put("t", it.title).put("s", it.shop).put("p", it.price).put("l", it.link).put("q", it.qty)) }
+        sp(c).edit().putString("cart", a.toString()).apply()
+    }
+    fun add(c: android.content.Context, title: String, o: Offer) {
+        val l = load(c).toMutableList()
+        val i = l.indexOfFirst { it.title == title && it.shop == o.shop }
+        if (i >= 0) l[i] = l[i].copy(qty = l[i].qty + 1) else l.add(Line(title, o.shop, o.price, o.link, 1))
+        save(c, l)
+    }
+}
+
+@Composable
+fun CartBlock() {
+    val ctx = LocalContext.current
+    var l by remember { mutableStateOf(Cart.load(ctx)) }
+    Text("Sepetim", style = MaterialTheme.typography.titleMedium)
+    if (l.isEmpty()) Text("Boş. Ürün detayında mağaza satırındaki sepet ikonuna dokun.", style = MaterialTheme.typography.bodySmall)
+    l.forEach { x ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { openUrl(ctx, x.link) }) {
+                Text(x.title, maxLines = 2)
+                Text(x.shop + " • " + x.qty + " x " + tl(x.price), style = MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick = { l = l.map { if (it === x) it.copy(qty = it.qty + 1) else it }; Cart.save(ctx, l) }) { Text("+") }
+            TextButton(onClick = { l = l.mapNotNull { if (it === x) (if (it.qty > 1) it.copy(qty = it.qty - 1) else null) else it }; Cart.save(ctx, l) }) { Text("-") }
+        }
+    }
+    if (l.isNotEmpty()) {
+        l.groupBy { it.shop }.forEach { (s, xs) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(s + ": " + tl(xs.sumOf { it.price * it.qty }), Modifier.weight(1f))
+                TextButton(onClick = { openUrl(ctx, xs.first().link) }) { Text("Mağazada aç") }
+            }
+        }
+        Text("Toplam: " + tl(l.sumOf { it.price * it.qty }), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { l = emptyList(); Cart.save(ctx, l) }) { Text("Sepeti boşalt") }
+    }
+}
+
+@Composable
+fun YemekBlock() {
+    val ctx = LocalContext.current
+    val sp = ctx.getSharedPreferences("u", android.content.Context.MODE_PRIVATE)
+    val scope = rememberCoroutineScope()
+    var q by remember { mutableStateOf("") }
+    var res by remember { mutableStateOf<List<Camp>?>(null) }
+    var msg by remember { mutableStateOf("") }
+    Text("Yemek ara", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("lahmacun, burger...") })
+    Button(onClick = {
+        if (q.isBlank()) return@Button
+        msg = "Aranıyor..."; res = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                val r = yemekAra(q, sp.getFloat("lat", 39.93f).toDouble(), sp.getFloat("lon", 32.86f).toDouble())
+                res = r; msg = if (r.isEmpty()) "Sonuç yok (servis giriş isteyebilir)" else ""
+            } catch (e: Exception) { res = emptyList(); msg = "Yemek servisi cevap vermedi: " + (e.message ?: "") }
+        }
+    }) { Text("Ara") }
+    if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
+    res?.forEach { c ->
+        Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, c.link) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pic(c.img, 48.dp, "Y")
+            Spacer(Modifier.width(10.dp))
+            Column { Text(c.title, maxLines = 2); if (c.desc.isNotBlank()) Text(c.desc, style = MaterialTheme.typography.bodySmall) }
+        }
     }
 }

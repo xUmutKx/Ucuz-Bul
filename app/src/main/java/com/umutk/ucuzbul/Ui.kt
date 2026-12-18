@@ -520,6 +520,9 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                         )
                     }
                     Text(tl(o.price), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { Cart.add(ctx, title, o); android.widget.Toast.makeText(ctx, "Sepete eklendi", android.widget.Toast.LENGTH_SHORT).show() }) {
+                        Icon(Icons.Filled.ShoppingCart, "Sepete ekle")
+                    }
                 }
             }
         } else if (d != null) {
