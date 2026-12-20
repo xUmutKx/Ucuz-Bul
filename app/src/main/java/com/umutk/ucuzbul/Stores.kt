@@ -217,7 +217,7 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
         },
     )
     jobs.add(async(Dispatchers.IO) { null })
-    val extra = if (base != null) tracked("Akakçe satıcıları") { akakceOffers(base.url) } else emptyList()
+    val extra = if (base != null) withContext(Dispatchers.IO) { tracked("Akakçe satıcıları") { akakceOffers(base.url) } } else emptyList()
     for (s in SRC) {
         jobs.add(
             async(Dispatchers.IO) {
@@ -398,7 +398,7 @@ private fun pageDoc(u: String): org.jsoup.nodes.Document {
 
 /** Web scraper: tgoyemek.com (Trendyol Go / eski Getir Yemek) restoran kartları. */
 private fun tgoWeb(q: String): List<Rest> {
-    val doc = pageDoc("https://tgoyemek.com/arama?searchQuery=" + URLEncoder.encode(q, "UTF-8"))
+    val doc = pageDoc(if (q.isBlank()) "https://tgoyemek.com/restoranlar" else "https://tgoyemek.com/arama?searchQuery=" + URLEncoder.encode(q, "UTF-8"))
     return doc.select("a[href*=/restoranlar/]").mapNotNull { a ->
         val href = a.absUrl("href")
         val id = Regex("/restoranlar/(\\d+)").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
@@ -415,11 +415,11 @@ private fun tgoWeb(q: String): List<Rest> {
 
 /** Web scraper: yemeksepeti.com restoran kartları (bds-c-vendor-tile). Aramaya uyan yoksa şehir listesi adla/mutfakla süzülür. */
 private fun ysWeb(q: String, lat: Double, lon: Double): List<Rest> {
-    val urls = listOf(
-        "https://www.yemeksepeti.com/restaurants?lat=$lat&lng=$lon&query=" + URLEncoder.encode(q, "UTF-8"),
-        "https://www.yemeksepeti.com/restaurants/new?lat=$lat&lng=$lon&query=" + URLEncoder.encode(q, "UTF-8"),
-        "https://www.yemeksepeti.com/?lat=$lat&lng=$lon",
-    )
+    val eq = URLEncoder.encode(q, "UTF-8")
+    val urls = (if (q.isBlank()) emptyList() else listOf(
+        "https://www.yemeksepeti.com/restaurants?lat=$lat&lng=$lon&query=$eq",
+        "https://www.yemeksepeti.com/restaurants/new?lat=$lat&lng=$lon&query=$eq",
+    )) + listOf("https://www.yemeksepeti.com/?lat=$lat&lng=$lon", "https://www.yemeksepeti.com/restaurants?lat=$lat&lng=$lon")
     var last: Exception? = null
     for (u in urls) {
         try {
@@ -516,8 +516,23 @@ fun <T> tracked(name: String, f: () -> List<T>): List<T> = try {
     STATUS[name] = if (r.isEmpty()) "0 sonuç" else "${r.size} sonuç"
     r
 } catch (e: Exception) {
-    STATUS[name] = "hata: " + (e.message ?: e.javaClass.simpleName).take(70)
+    STATUS[name] = "hata: " + (e.message ?: e.javaClass.simpleName).take(110)
     emptyList()
 }
 
 fun statusText(): String = STATUS.entries.sortedBy { it.key }.joinToString("\n") { it.key + ": " + it.value }
+
+
+/** Adres -> (enlem, boylam). Önce OpenStreetMap Nominatim, olmazsa cihaz Geocoder'ı. */
+fun geocode(ctx: android.content.Context, addr: String): Pair<Double, Double>? {
+    try {
+        val j = JSONArray(String(httpRaw("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tr&q=" + URLEncoder.encode(addr, "UTF-8"), mapOf("User-Agent" to "UcuzBul/1.0 (xUmutKx)", "Accept" to "application/json")), Charsets.UTF_8))
+        if (j.length() > 0) return j.getJSONObject(0).getString("lat").toDouble() to j.getJSONObject(0).getString("lon").toDouble()
+    } catch (e: Exception) {
+        STATUS["Adres: OSM"] = "hata: " + (e.message ?: "").take(80)
+    }
+    return try {
+        @Suppress("DEPRECATION")
+        android.location.Geocoder(ctx, java.util.Locale("tr", "TR")).getFromLocationName(addr, 1)?.firstOrNull()?.let { it.latitude to it.longitude }
+    } catch (e: Exception) { null }
+}

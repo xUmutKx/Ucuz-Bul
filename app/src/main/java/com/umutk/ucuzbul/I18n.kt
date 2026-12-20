@@ -46,6 +46,7 @@ val EN = mapOf(
     "Adres bulunamadı" to "Address not found",
     "Yemek / restoran" to "Dish / restaurant",
     "Menü alınamadı" to "Menu unavailable",
+    "Bu konumda restoran listesi alınamadı, aşağıdaki kaynak durumuna bak" to "Could not load restaurants here; see source status below",
     "Kategori" to "Category",
     "Kampanya" to "Deals",
     "Sipariş" to "Order",

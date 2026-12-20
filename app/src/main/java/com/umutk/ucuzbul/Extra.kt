@@ -124,8 +124,8 @@ fun OrderScreen() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("Sipariş ve yemek"), style = MaterialTheme.typography.headlineSmall)
-        CartBlock()
         YemekBlock()
+        CartBlock()
     }
 }
 
@@ -216,26 +216,32 @@ fun YemekBlock() {
     var msg by remember { mutableStateOf("") }
     fun lat() = sp.getFloat("lat", 39.93f).toDouble()
     fun lon() = sp.getFloat("lon", 32.86f).toDouble()
-    Text(tr("Yemek ara"), style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(addr, { addr = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Adres")) }, placeholder = { Text("Çankaya, Ankara") })
-    Button(onClick = {
-        scope.launch(Dispatchers.IO) {
-            try {
-                @Suppress("DEPRECATION")
-                val r = android.location.Geocoder(ctx, java.util.Locale("tr", "TR")).getFromLocationName(addr, 1)?.firstOrNull()
-                if (r != null) { sp.edit().putFloat("lat", r.latitude.toFloat()).putFloat("lon", r.longitude.toFloat()).putString("addr", addr).apply(); msg = tr("Konum ayarlandı") } else msg = tr("Adres bulunamadı")
-            } catch (x: Exception) { msg = tr("Adres bulunamadı") }
-        }
-    }) { Text(tr("Konumu bul")) }
-    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") })
-    Button(onClick = {
-        if (q.isBlank()) return@Button
+    fun load() {
         msg = tr("Aranıyor..."); rests = null; sel = null; dishes = null
         scope.launch(Dispatchers.IO) {
-            try { val r = restoranlar(q, lat(), lon()); rests = r; msg = if (r.isEmpty()) tr("Sonuç yok (servis giriş isteyebilir)") else "" }
+            try { val r = restoranlar(q, lat(), lon()); rests = r; msg = if (r.isEmpty()) tr("Bu konumda restoran listesi alınamadı, aşağıdaki kaynak durumuna bak") else "" }
             catch (x: Exception) { rests = emptyList(); msg = "Hata: " + (x.message ?: "") }
         }
-    }) { Text(tr("Ara")) }
+    }
+    fun locate() {
+        if (addr.isBlank()) return
+        msg = tr("Aranıyor...")
+        scope.launch(Dispatchers.IO) {
+            val g = geocode(ctx, addr)
+            if (g != null) {
+                sp.edit().putFloat("lat", g.first.toFloat()).putFloat("lon", g.second.toFloat()).putString("addr", addr).apply()
+                load()
+            } else msg = tr("Adres bulunamadı")
+        }
+    }
+    OutlinedTextField(addr, { addr = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Adres")) }, placeholder = { Text("Süleymanpaşa, Tekirdağ") },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { locate() }),
+        trailingIcon = { IconButton(onClick = { locate() }) { Icon(androidx.compose.material.icons.Icons.Filled.Search, tr("Konumu bul")) } })
+    LaunchedEffect(Unit) { if (addr.isNotBlank() && rests == null) load() }
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { load() }))
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
     if (rests != null) Text(STATUS.filterKeys { it.startsWith("Yemek:") }.entries.joinToString("\n") { it.key.removePrefix("Yemek: ") + " → " + it.value }, style = MaterialTheme.typography.labelSmall)
     rests?.forEach { r ->

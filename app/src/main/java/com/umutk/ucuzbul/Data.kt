@@ -90,6 +90,11 @@ fun httpRaw(u: String, extra: Map<String, String> = emptyMap()): ByteArray {
         c.setRequestProperty("Accept", "application/json, text/html, */*")
         c.setRequestProperty("Cookie", "AAUSERAPPID=$APPID")
     }
+    val code = try { c.responseCode } catch (e: Exception) { throw Exception(e.javaClass.simpleName + ": " + (e.message ?: "").take(80)) }
+    if (code >= 400) {
+        val body = try { c.errorStream?.use { String(it.readBytes().take(160).toByteArray()) } } catch (e: Exception) { null }
+        throw Exception("HTTP $code " + (body ?: "").replace(Regex("\\s+"), " ").take(60))
+    }
     return c.inputStream.use { it.readBytes() }
 }
 
