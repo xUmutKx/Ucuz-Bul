@@ -126,14 +126,6 @@ fun OrderScreen() {
         Text(tr("Sipariş ve yemek"), style = MaterialTheme.typography.headlineSmall)
         CartBlock()
         YemekBlock()
-        Text(tr("Sipariş giriş/OTP/ödeme gerektirir; güvenlik için ilgili uygulama ya da sitede verilir."), style = MaterialTheme.typography.bodySmall)
-        LazyVerticalGrid(GridCells.Fixed(2), modifier = Modifier.height(312.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            gitems(ORDER) { (n, u) ->
-                Card(Modifier.fillMaxWidth().height(72.dp).clickable { openUrl(ctx, u) }) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(n) }
-                }
-            }
-        }
     }
 }
 

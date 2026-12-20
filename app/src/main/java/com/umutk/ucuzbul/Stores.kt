@@ -31,8 +31,8 @@ val SRC = listOf(
     ),
     Src(
         "A101", "a101.com.tr",
-        { q -> "https://www.a101.com.tr/arama?k=$q" },
-        { q -> "https://www.a101.com.tr/arama?k=$q" },
+        { q -> "https://www.a101.com.tr/list/?search_text=$q" },
+        { q -> "https://www.a101.com.tr/list/?search_text=$q" },
         "https://www.a101.com.tr",
     ),
     Src(
@@ -50,7 +50,7 @@ val SRC = listOf(
     Src("Vatan", "vatanbilgisayar.com", { q -> "https://www.vatanbilgisayar.com/arama/$q/" }, { q -> "https://www.vatanbilgisayar.com/arama/$q/" }, "https://cdn.vatanbilgisayar.com"),
     Src(
         "Trendyol", "trendyol.com",
-        { q -> "https://public.trendyol.com/discovery-web-searchgw-service/v2/api/infinite-scroll/sr?q=$q&pi=1" },
+        { q -> "https://apigw.trendyol.com/discovery-web-searchgw-service/v2/api/infinite-scroll/sr?q=$q&pi=1" },
         { q -> "https://www.trendyol.com/sr?q=$q" },
         "https://cdn.dsmcdn.com",
     ),
@@ -73,12 +73,12 @@ fun num(v: Any?): Double? = when (v) {
     else -> null
 }
 
-private fun priceOf(o: JSONObject): Double? = PRICEK.firstNotNullOfOrNull { num(o.opt(it)) }
+fun priceOf(o: JSONObject): Double? = PRICEK.firstNotNullOfOrNull { num(o.opt(it)) }
 
-private fun nameOf(o: JSONObject): String? =
+fun nameOf(o: JSONObject): String? =
     NAMEK.firstNotNullOfOrNull { k -> (o.opt(k) as? String)?.trim()?.takeIf { it.length >= 3 } }
 
-private fun walkS(n: Any?, out: MutableList<JSONObject>, depth: Int = 0) {
+fun walkS(n: Any?, out: MutableList<JSONObject>, depth: Int = 0) {
     if (depth > 14) return
     if (n is JSONObject) {
         if (nameOf(n) != null && priceOf(n) != null) {
@@ -389,37 +389,72 @@ private fun okQ(text: String, must: List<String>, not: List<String>): Boolean {
     return must.all { t.contains(it) } && not.none { t.contains(it) }
 }
 
+private val WEB = mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "tr-TR,tr;q=0.9")
+
+private fun pageDoc(u: String): org.jsoup.nodes.Document {
+    val html = String(http(u, WEB), Charsets.UTF_8)
+    return org.jsoup.Jsoup.parse(html, u)
+}
+
+/** Web scraper: tgoyemek.com (Trendyol Go / eski Getir Yemek) restoran kartları. */
+private fun tgoWeb(q: String): List<Rest> {
+    val doc = pageDoc("https://tgoyemek.com/arama?searchQuery=" + URLEncoder.encode(q, "UTF-8"))
+    return doc.select("a[href*=/restoranlar/]").mapNotNull { a ->
+        val href = a.absUrl("href")
+        val id = Regex("/restoranlar/(\\d+)").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
+        val name = a.attr("title").ifBlank { a.selectFirst("img[alt]")?.attr("alt").orEmpty() }.trim()
+        if (name.isBlank()) return@mapNotNull null
+        val t = a.select("*").filter { it.children().isEmpty() }.map { it.text().trim() }.filter { it.isNotEmpty() }
+        val rate = t.firstOrNull { Regex("^\\d(\\.\\d)?$").matches(it) }
+        val time = t.firstOrNull { Regex("\\d+-\\d+\\s?dk").containsMatchIn(it) }
+        val min = t.firstOrNull { it.startsWith("Min.") }
+        val cuisine = t.lastOrNull { it.contains(",") || it.contains("&") }
+        Rest(name, a.selectFirst("img")?.absUrl("src")?.ifBlank { null }, listOfNotNull(rate?.let { "★ $it" }, time, min, cuisine).joinToString(" • "), "Trendyol Go", id, href)
+    }.distinctBy { it.id }
+}
+
+/** Web scraper: yemeksepeti.com restoran kartları (bds-c-vendor-tile). Aramaya uyan yoksa şehir listesi adla/mutfakla süzülür. */
+private fun ysWeb(q: String, lat: Double, lon: Double): List<Rest> {
+    val urls = listOf(
+        "https://www.yemeksepeti.com/restaurants?lat=$lat&lng=$lon&query=" + URLEncoder.encode(q, "UTF-8"),
+        "https://www.yemeksepeti.com/restaurants/new?lat=$lat&lng=$lon&query=" + URLEncoder.encode(q, "UTF-8"),
+        "https://www.yemeksepeti.com/?lat=$lat&lng=$lon",
+    )
+    var last: Exception? = null
+    for (u in urls) {
+        try {
+            val doc = pageDoc(u)
+            val l = doc.select("a[data-testid^=bds-c-vendor-tile__link]").mapNotNull { a ->
+                val href = a.absUrl("href")
+                val code = Regex("/restaurant/([a-z0-9]+)/").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
+                val name = a.selectFirst(".bds-c-vendor-tile__name")?.text()?.trim().orEmpty()
+                if (name.isBlank()) return@mapNotNull null
+                val t = a.select("*").filter { it.children().isEmpty() }.map { it.text().trim() }.filter { it.isNotEmpty() && it != "•" && !it.startsWith("A11Y") }
+                val rate = t.firstOrNull { Regex("^\\d\\.\\d$").matches(it) }
+                val time = t.firstOrNull { Regex("^\\d+-\\d+ min$").matches(it) }
+                val min = t.firstOrNull { it.startsWith("Min.") }?.removePrefix("Min. sepet tutarı ")
+                val cuisine = t.firstOrNull { it.startsWith("Mutfak") }?.removePrefix("Mutfak ")
+                val promo = t.firstOrNull { it.contains("indirim", true) }
+                Rest(name, a.selectFirst("img.bds-c-vendor-tile__vendor-image")?.absUrl("src")?.ifBlank { null } ?: a.selectFirst("img")?.absUrl("src"),
+                    listOfNotNull(rate?.let { "★ $it" }, time, min?.let { "Min. $it" }, cuisine, promo).joinToString(" • "), "Yemeksepeti", code, href)
+            }.distinctBy { it.id }
+            if (l.isNotEmpty()) return l
+        } catch (e: Exception) { last = e }
+    }
+    throw last ?: Exception("restoran kartı bulunamadı")
+}
+
 fun restoranlar(q: String, lat: Double, lon: Double): List<Rest> {
     STATUS.keys.filter { it.startsWith("Yemek:") }.forEach { STATUS.remove(it) }
     val (clean, must, not) = parseQ(q)
-    val e = URLEncoder.encode(clean, "UTF-8")
     val out = ArrayList<Rest>()
-    val img = Src("Y", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
-    out.addAll(tracked("Yemek: Trendyol Go/Getir") {
-        val res = ArrayList<Rest>()
-        val raw = jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantsearch-santral/restaurants/search?latitude=$lat&longitude=$lon&searchQuery=$e&searchText=$e&query=$e", FOODH), Charsets.UTF_8))
-        val l = ArrayList<JSONObject>()
-        restWalk(raw, l)
-        for (o in l) {
-            val id = o.opt("restaurantId")?.toString() ?: o.opt("id")?.toString() ?: continue
-            val min = o.opt("minAmount")?.let { num(it) }
-            res.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Trendyol Go", id, "https://www.trendyol.com/yemek"))
-        }
-        res
-    })
-    out.addAll(tracked("Yemek: Yemeksepeti") {
-        val res = ArrayList<Rest>()
-        val raw = jsonOf(String(http("https://disco.deliveryhero.io/listing/api/v1/pandora/vendors?latitude=$lat&longitude=$lon&query=$e&global_entity_id=YS_TR&language_id=2&limit=30&offset=0&include=characteristics&opening_type=delivery", DISCO), Charsets.UTF_8))
-        val l = ArrayList<JSONObject>()
-        vendWalk(raw, l)
-        for (o in l) {
-            val code = o.optString("code")
-            val min = num(o.opt("minimum_order_amount"))
-            res.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("cuisines").takeIf { it.isNotBlank() && !it.startsWith("[") }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Yemeksepeti", code, "https://www.yemeksepeti.com/restaurant/$code"))
-        }
-        res
-    })
-    return out.filter { okQ(it.name + " " + it.sub, must, not) || (must.isEmpty() && not.isEmpty()) }.distinctBy { it.src + it.id }
+    out.addAll(tracked("Yemek: Trendyol Go") { tgoWeb(clean) })
+    out.addAll(tracked("Yemek: Yemeksepeti") { ysWeb(clean, lat, lon) })
+    val ft = toks(clean)
+    return out.filter { r ->
+        val txt = r.name + " " + r.sub
+        okQ(txt, must, not) && (ft.isEmpty() || r.src == "Trendyol Go" || score(ft, toks(txt)) > 0.0)
+    }.distinctBy { it.src + it.id }
 }
 
 private fun vendWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
@@ -431,18 +466,33 @@ private fun vendWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
 }
 
 fun menuOf(r: Rest, lat: Double, lon: Double): List<Item> {
-    val raw = if (r.src == "Yemeksepeti")
-        jsonOf(String(http("https://tr.fd-api.com/api/v5/vendors/${r.id}?include=menus&language_id=2&opening_type=delivery&latitude=$lat&longitude=$lon", DISCO), Charsets.UTF_8))
-    else
-        jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantdetail-santral/restaurants/${r.id}?latitude=$lat&longitude=$lon", FOODH), Charsets.UTF_8))
-    val c = ArrayList<JSONObject>()
-    walkS(raw, c)
-    val img = Src("Y", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
-    return c.mapNotNull { o ->
-        val t = nameOf(o) ?: return@mapNotNull null
-        val p = priceOf(o) ?: return@mapNotNull null
-        if (p > 5000) null else Item(t, r.link, p, imgIn(o, img), r.src, null)
-    }.distinctBy { it.title + it.price }.sortedBy { it.price }
+    val doc = pageDoc(r.link)
+    val out = ArrayList<Item>()
+    // 1) gömülü JSON (varsa)
+    for (sc in doc.select("script")) {
+        val t = sc.data()
+        if (t.length < 200 || !(t.startsWith("{") || t.startsWith("["))) continue
+        try {
+            val c = ArrayList<JSONObject>()
+            walkS(JSONTokener(t).nextValue(), c)
+            for (o in c) {
+                val n = nameOf(o) ?: continue
+                val p = priceOf(o) ?: continue
+                if (p in 1.0..5000.0) out.add(Item(n, r.link, p, null, r.src, null))
+            }
+        } catch (e: Exception) {}
+    }
+    // 2) HTML: fiyat içeren küçük kutular
+    if (out.isEmpty()) for (el in doc.select("li, article, div")) {
+        if (el.select("li, article, div").size > 6) continue
+        val txt = el.text()
+        val p = prices(txt.replace("₺", " TL").replace(Regex("(\\d)TL"), "$1 TL")).firstOrNull() ?: continue
+        if (p > 5000) continue
+        val name = el.select("h3, h4, h5, [class*=name], [class*=title], b, strong").map { it.text().trim() }.firstOrNull { it.length in 3..80 && prices(it.replace("₺", " TL")).isEmpty() }
+            ?: el.select("*").filter { it.children().isEmpty() }.map { it.text().trim() }.firstOrNull { it.length in 3..80 && prices(it.replace("₺", " TL")).isEmpty() } ?: continue
+        out.add(Item(name, r.link, p, el.selectFirst("img")?.absUrl("src")?.ifBlank { null }, r.src, null))
+    }
+    return out.distinctBy { it.title + it.price }.sortedBy { it.price }
 }
 
 /** Seçilen restoranın menüsü + aynı restoran diğer kaynakta varsa aynı yemeğin orada fiyatı. */

@@ -71,6 +71,11 @@ fun httpPost(u: String, form: String, extra: Map<String, String> = emptyMap()): 
     c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
     for ((k, v) in extra) c.setRequestProperty(k, v)
     c.outputStream.use { it.write(form.toByteArray()) }
+    val code = try { c.responseCode } catch (e: Exception) { throw Exception(e.javaClass.simpleName + ": " + (e.message ?: "").take(60)) }
+    if (code >= 400) {
+        val body = try { c.errorStream?.use { String(it.readBytes().take(200).toByteArray()) } } catch (e: Exception) { null }
+        throw Exception("HTTP $code " + (body ?: "").replace(Regex("\\s+"), " ").take(80))
+    }
     return c.inputStream.use { it.readBytes() }
 }
 
