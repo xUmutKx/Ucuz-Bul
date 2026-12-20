@@ -506,6 +506,13 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                 }
             }
             item { Text(tr("Tüm mağazalar (") + offers.size + ")", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            LAST_GRAPH?.let { g -> item {
+                Column {
+                    Text("Akakçe fiyat grafiği", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    val gb by produceState<android.graphics.Bitmap?>(null, g) { value = withContext(Dispatchers.IO) { try { Img.get(g) } catch (e: Exception) { null } } }
+                    gb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF2F2F2)).padding(6.dp), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth) }
+                }
+            } }
             item {
                 Text(statusText(), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
             }
@@ -534,6 +541,7 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(o.shop, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                         val cheap = o.price <= best.price + 0.001
+                        if (o.note.isNotBlank()) Text(o.note, style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             if (cheap) "En ucuz" else "+%" + String.format("%.1f", (o.price / best.price - 1) * 100),
                             style = MaterialTheme.typography.labelMedium,

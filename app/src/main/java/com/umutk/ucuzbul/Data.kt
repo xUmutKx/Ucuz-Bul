@@ -28,7 +28,7 @@ private val APPID: String = java.util.UUID.randomUUID().toString().replace("-", 
 const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
 data class Item(val title: String, val url: String, val price: Double?, val img: String?, val shop: String? = null, val logo: String? = null)
-data class Offer(val shop: String, val price: Double, val link: String, val logo: String?)
+data class Offer(val shop: String, val price: Double, val link: String, val logo: String?, val note: String = "")
 data class Detail(val title: String, val img: String?, val offers: List<Offer>)
 data class Tracked(
     val url: String,
@@ -135,7 +135,7 @@ fun search(q: String): List<Item> {
     val out = ArrayList<Item>()
     for (o in prods) {
         val code = o.optInt("code", 0)
-        var u = if (code > 0) "$LEGACY/p/?$code" else o.optString("url")
+        var u = o.optString("url").ifBlank { if (code > 0) "$LEGACY/p/?$code" else "" }
         if (u.startsWith("/")) u = BASE + u
         val t = o.optString("name").trim()
         if (u.isBlank() || t.isBlank() || !seen.add(u)) continue
@@ -330,40 +330,30 @@ private fun rowShop(el: org.jsoup.nodes.Element): String? {
     return null
 }
 
-/** Akakçe ürün sayfasını yerel çözümleyip tüm satıcı fiyatlarını çıkarır. WebView yok. */
+/** Akakçe ürün sayfası (gerçek yapı: ul#PL > li; fiyat .pt_v8, mağaza .v_v8 img[alt], kargo .n_uk_v8/.uk_v8, kampanya .vdcam_v8). */
+var LAST_GRAPH: String? = null
+
 fun akakceOffers(url: String): List<Offer> {
     LAST_AK_ERR = null
+    LAST_GRAPH = null
     if (!url.contains("akakce")) return emptyList()
     val html = try { String(http(url, mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "tr-TR,tr")), Charsets.UTF_8) }
     catch (e: Exception) { LAST_AK_ERR = e.message ?: e.toString(); throw e }
     LAST_AK_HTML = html
-    val out = LinkedHashMap<String, Offer>()
-    // 1) sayfadaki JSON nesneleri
-    for (m in Regex("\\{[^{}]{0,1500}\\}").findAll(html)) {
-        val s = m.value
-        if (SELLER_KEYS.none { s.contains("\"" + it + "\"") }) continue
-        try {
-            val o = JSONObject(s)
-            val shop = SELLER_KEYS.firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() } } ?: continue
-            val p = listOf("price", "fiyat", "p", "salePrice", "amount").firstNotNullOfOrNull { k -> num(o.opt(k)) } ?: continue
-            val link = listOf("url", "link", "href").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.startsWith("http") } } ?: url
-            out.putIfAbsent(shop, Offer(shop, p, link, null))
-        } catch (e: Exception) {}
+    LAST_GRAPH = Regex("https://akakce-g\\.akamaized\\.net/[^\"&)\\s]+").find(html)?.value
+    val doc = org.jsoup.Jsoup.parse(html, "https://www.akakce.com/")
+    val out = ArrayList<Offer>()
+    for (li in doc.select("ul#PL > li")) {
+        val shop = li.selectFirst(".v_v8 img[alt]")?.attr("alt")?.trim().orEmpty()
+        val price = prices(li.selectFirst(".pt_v8")?.text().orEmpty()).firstOrNull() ?: continue
+        if (shop.isBlank()) continue
+        val logo = li.selectFirst(".v_v8 img")?.absUrl("src")?.ifBlank { null }
+        val ship = li.selectFirst(".n_uk_v8, .uk_v8")?.text()?.trim().orEmpty()
+        val cam = li.selectFirst(".vdcam_v8")?.text()?.trim().orEmpty()
+        val prod = li.selectFirst(".pn_v8")?.text()?.trim().orEmpty()
+        out.add(Offer(shop, price, url, logo, listOf(ship, cam, prod).filter { it.isNotBlank() }.joinToString(" • ")))
     }
-    // 2) HTML satırları
-    val doc = org.jsoup.Jsoup.parse(html, if (url.contains("api.akakce")) "https://api.akakce.com/" else "https://www.akakce.com/")
-    val rows = doc.select("#PL > li, ul[id*=PL] > li, [class*=pl_] li, li, tr")
-    for (el in rows) {
-        if (el.select("li, tr").size > 2) continue
-        val p = prices(el.text()).firstOrNull { it > 0 } ?: continue
-        val shop = rowShop(el) ?: continue
-        val img = el.selectFirst("img")
-        val src = img?.absUrl("src")?.ifBlank { img.absUrl("data-src") }
-        val a = if (el.tagName() == "a") el else el.selectFirst("a[href]")
-        val link = a?.absUrl("href")?.takeIf { it.startsWith("http") } ?: url
-        out.putIfAbsent(shop, Offer(shop, p, link, src?.ifBlank { null }))
-    }
-    return out.values.filter { !it.shop.equals("akakçe", true) && !it.shop.equals("akakce", true) }
+    return out
 }
 
 /** Hata ayıklama: sayfayı İndirilenler klasörüne kaydeder. */
