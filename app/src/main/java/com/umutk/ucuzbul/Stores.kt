@@ -154,21 +154,13 @@ suspend fun searchAll(q: String): List<Item> = coroutineScope {
     var err: Exception? = null
     val a = async(Dispatchers.IO) {
         try {
-            search(q)
+            tracked("Akakçe") { search(q) }
         } catch (e: Exception) {
             err = e
             emptyList<Item>()
         }
     }
-    val b = SRC.map { s ->
-        async(Dispatchers.IO) {
-            try {
-                searchSrc(s, q)
-            } catch (e: Exception) {
-                emptyList<Item>()
-            }
-        }
-    }
+    val b = SRC.map { s -> async(Dispatchers.IO) { tracked(s.name) { searchSrc(s, q) } } }
     val r = ArrayList<Item>()
     r.addAll(a.await())
     for (x in b) r.addAll(x.await())
@@ -225,21 +217,19 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
         },
     )
     jobs.add(async(Dispatchers.IO) { null })
-    val extra = try { if (base != null) akakceOffers(base.url) else emptyList() } catch (e: Exception) { emptyList() }
+    val extra = if (base != null) tracked("Akakçe satıcıları") { akakceOffers(base.url) } else emptyList()
     for (s in SRC) {
         jobs.add(
             async(Dispatchers.IO) {
-                try {
-                    bestOf(searchSrc(s, shortQ(title)), title)?.let { Offer(s.name, it.price!!, it.url, favicon(s.host)) }
-                } catch (e: Exception) {
-                    null
-                }
+                bestOf(tracked(s.name) { searchSrc(s, shortQ(title)) }, title)?.let { Offer(s.name, it.price!!, it.url, favicon(s.host)) }
             },
         )
     }
     val list = jobs.awaitAll().filterNotNull().toMutableList()
     list.addAll(extra.filter { x -> list.none { it.shop.equals(x.shop, true) } })
     if (extra.isNotEmpty()) list.removeAll { it.shop == "Diğer satıcı" }
+    // Akakçe kendi başına bir kaynak: en ucuz fiyatı ayrı satır
+    if (base != null && basePrice != null && baseIsAkakce) list.add(Offer("Akakçe", basePrice, base.url.ifBlank { akakceLink(title) }, null))
     if (base != null && basePrice != null && !baseIsAkakce && list.none { it.shop == baseShop }) {
         list.add(Offer(baseShop ?: "Mağaza", basePrice, base.url, base.logo))
     }
@@ -400,32 +390,35 @@ private fun okQ(text: String, must: List<String>, not: List<String>): Boolean {
 }
 
 fun restoranlar(q: String, lat: Double, lon: Double): List<Rest> {
+    STATUS.keys.filter { it.startsWith("Yemek:") }.forEach { STATUS.remove(it) }
     val (clean, must, not) = parseQ(q)
     val e = URLEncoder.encode(clean, "UTF-8")
     val out = ArrayList<Rest>()
     val img = Src("Y", "trendyol.com", { it }, { it }, "https://cdn.dsmcdn.com")
-    try {
+    out.addAll(tracked("Yemek: Trendyol Go/Getir") {
+        val res = ArrayList<Rest>()
         val raw = jsonOf(String(http(TGO + "meal-mmrestaurant-sfxrestaurantsearch-santral/restaurants/search?latitude=$lat&longitude=$lon&searchQuery=$e&searchText=$e&query=$e", FOODH), Charsets.UTF_8))
         val l = ArrayList<JSONObject>()
         restWalk(raw, l)
         for (o in l) {
             val id = o.opt("restaurantId")?.toString() ?: o.opt("id")?.toString() ?: continue
             val min = o.opt("minAmount")?.let { num(it) }
-            out.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Trendyol Go", id, "https://www.trendyol.com/yemek"))
+            res.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("ratingDescription").takeIf { it.isNotBlank() }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Trendyol Go", id, "https://www.trendyol.com/yemek"))
         }
-    } catch (x: Exception) {
-    }
-    try {
+        res
+    })
+    out.addAll(tracked("Yemek: Yemeksepeti") {
+        val res = ArrayList<Rest>()
         val raw = jsonOf(String(http("https://disco.deliveryhero.io/listing/api/v1/pandora/vendors?latitude=$lat&longitude=$lon&query=$e&global_entity_id=YS_TR&language_id=2&limit=30&offset=0&include=characteristics&opening_type=delivery", DISCO), Charsets.UTF_8))
         val l = ArrayList<JSONObject>()
         vendWalk(raw, l)
         for (o in l) {
             val code = o.optString("code")
             val min = num(o.opt("minimum_order_amount"))
-            out.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("cuisines").takeIf { it.isNotBlank() && !it.startsWith("[") }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Yemeksepeti", code, "https://www.yemeksepeti.com/restaurant/$code"))
+            res.add(Rest(o.optString("name"), imgIn(o, img), listOfNotNull(o.optString("cuisines").takeIf { it.isNotBlank() && !it.startsWith("[") }, min?.let { "Min. " + tl(it) }).joinToString(" • "), "Yemeksepeti", code, "https://www.yemeksepeti.com/restaurant/$code"))
         }
-    } catch (x: Exception) {
-    }
+        res
+    })
     return out.filter { okQ(it.name + " " + it.sub, must, not) || (must.isEmpty() && not.isEmpty()) }.distinctBy { it.src + it.id }
 }
 
@@ -463,3 +456,18 @@ fun menuKarsilastir(r: Rest, all: List<Rest>, lat: Double, lon: Double, q: Strin
         Dish(d, m?.price, if (m != null) twin?.src else null)
     }.sortedBy { minOf(it.item.price ?: 1e9, it.other ?: 1e9) }
 }
+
+
+/** Kaynak durumu: ad -> "N sonuç" ya da hata. Arayüzde gösterilir. */
+val STATUS = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+fun <T> tracked(name: String, f: () -> List<T>): List<T> = try {
+    val r = f()
+    STATUS[name] = if (r.isEmpty()) "0 sonuç" else "${r.size} sonuç"
+    r
+} catch (e: Exception) {
+    STATUS[name] = "hata: " + (e.message ?: e.javaClass.simpleName).take(70)
+    emptyList()
+}
+
+fun statusText(): String = STATUS.entries.sortedBy { it.key }.joinToString("\n") { it.key + ": " + it.value }

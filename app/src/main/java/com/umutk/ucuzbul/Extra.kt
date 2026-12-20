@@ -245,6 +245,7 @@ fun YemekBlock() {
         }
     }) { Text(tr("Ara")) }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
+    if (rests != null) Text(STATUS.filterKeys { it.startsWith("Yemek:") }.entries.joinToString("\n") { it.key.removePrefix("Yemek: ") + " → " + it.value }, style = MaterialTheme.typography.labelSmall)
     rests?.forEach { r ->
         Row(Modifier.fillMaxWidth().clickable {
             sel = r; dishes = null; msg = tr("Aranıyor...")

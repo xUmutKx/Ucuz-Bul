@@ -268,6 +268,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
     var tracked by remember { mutableStateOf(Store.load(ctx)) }
     LaunchedEffect(ver) { tracked = Store.load(ctx) }
 
+    var src by remember { mutableStateOf("") }
     fun go(s: String) {
         if (s.isBlank()) return
         q = s
@@ -276,8 +277,10 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
         err = null
         scope.launch {
             try {
+                STATUS.clear()
                 val r = searchAll(s.trim())
                 res = r
+                src = statusText()
                 if (r.isEmpty()) err = "Sonuç bulunamadı"
             } catch (e: Exception) {
                 res = null
@@ -302,6 +305,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
                 Text(tr("En ucuz fiyat, tek dokunuşta"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (src.isNotEmpty()) item { Text(src, style = MaterialTheme.typography.labelSmall, color = Color.Gray) }
         item {
             OutlinedTextField(
                 value = q,
@@ -502,6 +506,9 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                 }
             }
             item { Text(tr("Tüm mağazalar (") + offers.size + ")", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item {
+                Text(statusText(), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            }
             if (offers.size <= 2) item {
                 Column {
                     Text(if (LAST_AK_ERR != null) "Akakçe satıcı listesi açılmadı: " + LAST_AK_ERR else "Akakçe sayfasından satıcı çıkarılamadı.", style = MaterialTheme.typography.bodySmall)
