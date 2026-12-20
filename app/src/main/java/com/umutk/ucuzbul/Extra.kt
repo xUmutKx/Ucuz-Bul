@@ -237,7 +237,7 @@ fun YemekBlock() {
     OutlinedTextField(addr, { addr = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Adres")) }, placeholder = { Text("Süleymanpaşa, Tekirdağ") },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { locate() }),
-        trailingIcon = { IconButton(onClick = { locate() }) { Icon(androidx.compose.material.icons.Icons.Filled.Search, tr("Konumu bul")) } })
+        trailingIcon = { TextButton(onClick = { locate() }) { Text(tr("Konumu bul")) } })
     LaunchedEffect(Unit) { if (addr.isNotBlank() && rests == null) load() }
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
