@@ -214,6 +214,7 @@ fun YemekBlock() {
     var sel by remember { mutableStateOf<Rest?>(null) }
     var dishes by remember { mutableStateOf<List<Dish>?>(null) }
     var msg by remember { mutableStateOf("") }
+    var site by remember { mutableStateOf<String?>(null) }
     fun lat() = sp.getFloat("lat", 39.93f).toDouble()
     fun lon() = sp.getFloat("lon", 32.86f).toDouble()
     fun load() {
@@ -239,6 +240,11 @@ fun YemekBlock() {
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { locate() }),
         trailingIcon = { TextButton(onClick = { locate() }) { Text(tr("Konumu bul")) } })
     LaunchedEffect(Unit) { if (addr.isNotBlank() && rests == null) load() }
+    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { site = "https://tgoyemek.com/" }) { Text(tr("Trendyol Go adresi")) }
+        OutlinedButton(onClick = { site = "https://www.yemeksepeti.com/" }) { Text(tr("Yemeksepeti adresi")) }
+    }
+    site?.let { u -> SiteDialog(u) { site = null; if (addr.isNotBlank()) load() } }
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { load() }))
@@ -266,7 +272,7 @@ fun YemekBlock() {
                     d.item.price?.let { Text(tl(it), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                 }
             }
-            if (!dishes.isNullOrEmpty()) TextButton(onClick = { openUrl(ctx, r.link) }) { Text(tr("Mağazada aç")) }
+            if (!dishes.isNullOrEmpty()) Button(onClick = { site = r.link }) { Text(tr("Sipariş ver / öde")) }
         }
     }
 }

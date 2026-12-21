@@ -47,6 +47,7 @@ val EN = mapOf(
     "Yemek / restoran" to "Dish / restaurant",
     "Menü alınamadı" to "Menu unavailable",
     "Bu konumda restoran listesi alınamadı, aşağıdaki kaynak durumuna bak" to "Could not load restaurants here; see source status below",
+    "Sipariş ver / öde" to "Order / pay", "Trendyol Go adresi" to "Trendyol Go address", "Yemeksepeti adresi" to "Yemeksepeti address", "Geri" to "Back",
     "Kategori" to "Category",
     "Kampanya" to "Deals",
     "Sipariş" to "Order",

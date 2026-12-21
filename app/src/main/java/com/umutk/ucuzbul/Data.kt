@@ -293,6 +293,7 @@ fun notifyDrop(c: Context, t: Tracked, m: Offer, old: Double) {
 
 class CheckWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
     override fun doWork(): Result {
+        APP = applicationContext
         checkAll(applicationContext)
         return Result.success()
     }

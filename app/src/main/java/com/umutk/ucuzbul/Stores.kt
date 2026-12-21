@@ -32,8 +32,8 @@ val SRC = listOf(
     ),
     Src(
         "A101", "a101.com.tr",
-        { q -> "https://www.a101.com.tr/list/?search_text=$q" },
-        { q -> "https://www.a101.com.tr/list/?search_text=$q" },
+        { q -> "https://www.a101.com.tr/arama?k=$q" },
+        { q -> "https://www.a101.com.tr/arama?k=$q" },
         "https://www.a101.com.tr",
     ),
     Src(
@@ -132,6 +132,15 @@ private fun jsonOf(txt: String): Any? {
 
 fun searchSrc(s: Src, q: String): List<Item> {
     val enc = URLEncoder.encode(q, "UTF-8")
+    if (s.name != "Migros") {
+        val raw = render(s.web(enc), CARDS_JS)
+        if (raw.isBlank()) return emptyList()
+        val a = JSONArray(raw)
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Item(o.getString("n"), o.getString("u"), o.getDouble("p"), o.optString("i").ifBlank { null }, s.name, favicon(s.host))
+        }
+    }
     val hdr = HashMap<String, String>()
     hdr["Referer"] = "https://www." + s.host + "/"
     if (s.name == "Şok") hdr["Authorization"] = sokToken()
@@ -393,7 +402,13 @@ private fun okQ(text: String, must: List<String>, not: List<String>): Boolean {
 private val WEB = mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "tr-TR,tr;q=0.9")
 
 private fun pageDoc(u: String): org.jsoup.nodes.Document {
-    val html = String(http(u, WEB), Charsets.UTF_8)
+    val sel = when {
+        u.contains("tgoyemek.com/restoranlar/") -> "h6"
+        u.contains("tgoyemek.com") -> "a[href*=\"restoranlar/\"]"
+        u.contains("/restaurant/") -> "[data-testid*=product],[class*=product]"
+        else -> "a[data-testid^=bds-c-vendor-tile__link]"
+    }
+    val html = render(u, "var n=document.querySelectorAll('$sel').length;return n+'\\u0001'+document.documentElement.outerHTML")
     return org.jsoup.Jsoup.parse(html, u)
 }
 
@@ -469,6 +484,21 @@ private fun vendWalk(n: Any?, out: MutableList<JSONObject>, d: Int = 0) {
 fun menuOf(r: Rest, lat: Double, lon: Double): List<Item> {
     val doc = pageDoc(r.link)
     val out = ArrayList<Item>()
+    if (r.src == "Trendyol Go") {
+        val price = Regex("""(\d[\d.]*(?:,\d{1,2})?)\s*TL""")
+        for (h in doc.select("h6")) {
+            var box: org.jsoup.nodes.Element? = h.parent()
+            var k = 0
+            while (box != null && k < 3 && !price.containsMatchIn(box.text())) { box = box.parent(); k++ }
+            val b = box ?: continue
+            val p = price.findAll(b.text()).lastOrNull()?.let { num(it.groupValues[1].replace(".", "").replace(',', '.')) } ?: continue
+            var card: org.jsoup.nodes.Element = b
+            var up = 0
+            while (card.selectFirst("img") == null && up < 2) { card = card.parent() ?: break; up++ }
+            out.add(Item(h.text(), r.link, p, card.selectFirst("img")?.absUrl("src")?.ifBlank { null }, r.src, null))
+        }
+        if (out.isNotEmpty()) return out.distinctBy { it.title }
+    }
     // 1) gömülü JSON (varsa)
     for (sc in doc.select("script")) {
         val t = sc.data()

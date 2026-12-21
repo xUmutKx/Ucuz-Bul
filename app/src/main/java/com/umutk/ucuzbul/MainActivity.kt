@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         LANG = getSharedPreferences("u", MODE_PRIVATE).getString("lang", LANG) ?: LANG
+        APP = applicationContext
         CACHE = java.io.File(cacheDir, "http").also { it.mkdirs() }
         TTL_MIN = getSharedPreferences("u", MODE_PRIVATE).getLong("ttl", 30L)
         open.value = intent.getStringExtra("url")
