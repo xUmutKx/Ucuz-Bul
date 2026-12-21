@@ -6,6 +6,7 @@ val EN = mapOf(
     "Market siparişi" to "Grocery order",
     "Giriş yapınca sana özel kuponlar sitede görünür. Ödeme sitede yapılır." to "Sign in to see your coupons. Payment happens on the site.",
     "Uygulama içinde sipariş ver" to "Order inside the app",
+    "Konum otomatik seçilmezse elle seç, sonra Geri'ye bas." to "If the location is not picked automatically, choose it, then press Back.",
     "Akakçe'de ara" to "Search on Akakçe",
     "Ara" to "Search",
     "Arka plan fiyat kontrolü: 3 saatte bir, düşüşte bildirim." to "Background price check every 3 hours, notifies on drops.",

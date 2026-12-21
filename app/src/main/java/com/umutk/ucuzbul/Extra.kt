@@ -236,6 +236,8 @@ fun YemekBlock() {
     var dishes by remember { mutableStateOf<List<Dish>?>(null) }
     var msg by remember { mutableStateOf("") }
     var site by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableStateOf(0) }
+    var order by remember { mutableStateOf<String?>(null) }
     fun lat() = sp.getFloat("lat", 39.93f).toDouble()
     fun lon() = sp.getFloat("lon", 32.86f).toDouble()
     fun load() {
@@ -252,7 +254,8 @@ fun YemekBlock() {
             val g = geocode(ctx, addr)
             if (g != null) {
                 sp.edit().putFloat("lat", g.first.toFloat()).putFloat("lon", g.second.toFloat()).putString("addr", addr).apply()
-                load()
+                msg = ""
+                step = 1
             } else msg = tr("Adres bulunamadı")
         }
     }
@@ -265,7 +268,14 @@ fun YemekBlock() {
         OutlinedButton(onClick = { site = "https://tgoyemek.com/" }) { Text(tr("Trendyol Go adresi")) }
         OutlinedButton(onClick = { site = "https://www.yemeksepeti.com/" }) { Text(tr("Yemeksepeti adresi")) }
     }
-    site?.let { u -> SiteDialog(u) { site = null; if (addr.isNotBlank()) load() } }
+    site?.let { u -> SiteDialog(u, auto = locationJs(lat(), lon())) { site = null; if (addr.isNotBlank()) load() } }
+    val hint = tr("Konum otomatik seçilmezse elle seç, sonra Geri'ye bas.")
+    if (step == 1) SiteDialog("https://tgoyemek.com/restoranlar", locationJs(lat(), lon()), "Trendyol Go • $addr. $hint") { step = 2 }
+    if (step == 2) SiteDialog("https://www.yemeksepeti.com/", locationJs(lat(), lon()), "Yemeksepeti • $addr. $hint") { step = 0; load() }
+    order?.let { u ->
+        val js = if (u.contains("tgoyemek")) addToCartJs(Cart.load(ctx).filter { it.link == u }.map { it.title to it.qty }) else null
+        SiteDialog(u, js) { order = null }
+    }
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Yemek / restoran")) }, placeholder = { Text("döner -tavuk \"iskender\"") },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { load() }))
@@ -284,16 +294,24 @@ fun YemekBlock() {
             Column(Modifier.weight(1f)) { Text(r.name, maxLines = 2); Text(r.src + (if (r.sub.isNotBlank()) " • " + r.sub else ""), style = MaterialTheme.typography.labelSmall) }
         }
         if (sel === r) {
-            dishes?.forEach { d ->
+            dishes?.sortedWith(compareBy<Dish>({ d -> val t = fold(d.item.title); !toks(q.replace(Regex("-\\S+"), "")).all { it in t } },
+                { d -> Regex("sos|ketcap|mayonez|hardal|jalapeno|^su$|ayran|kola").containsMatchIn(fold(d.item.title)) },
+                { d -> d.item.price ?: Double.MAX_VALUE }))?.forEach { d ->
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.item.title, maxLines = 2)
                         if (d.other != null) Text(d.otherSrc + ": " + tl(d.other), style = MaterialTheme.typography.labelSmall)
                     }
-                    d.item.price?.let { Text(tl(it), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                    d.item.price?.let { p ->
+                        Text(tl(p), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        TextButton(onClick = {
+                            Cart.add(ctx, d.item.title, Offer(r.name, p, r.link, null))
+                            android.widget.Toast.makeText(ctx, "Sepete eklendi", android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text("+") }
+                    }
                 }
             }
-            if (!dishes.isNullOrEmpty()) Button(onClick = { site = r.link }) { Text(tr("Sipariş ver / öde")) }
+            if (!dishes.isNullOrEmpty()) Button(onClick = { order = r.link }) { Text(tr("Sipariş ver / öde")) }
         }
     }
 }

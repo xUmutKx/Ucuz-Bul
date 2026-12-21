@@ -278,7 +278,7 @@ fun Home(ver: Int, preset: String?, onOpen: (Sel) -> Unit) {
         scope.launch {
             try {
                 STATUS.clear()
-                val r = searchAll(s.trim())
+                val r = searchAll(s.trim()) { part -> res = part }
                 res = r
                 src = statusText()
                 if (r.isEmpty()) err = "Sonuç bulunamadı"

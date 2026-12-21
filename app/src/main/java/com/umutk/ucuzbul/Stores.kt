@@ -161,23 +161,33 @@ fun searchSrc(s: Src, q: String): List<Item> {
     return out
 }
 
-suspend fun searchAll(q: String): List<Item> = coroutineScope {
+suspend fun searchAll(q: String, onPart: (List<Item>) -> Unit = {}): List<Item> = coroutineScope {
+    val so = ArrayList<Item>()
+    fun relevant(l: List<Item>): List<Item> {
+        val tk = toks(q)
+        val f = l.filter { x -> val t = fold(x.title); tk.all { it in t } }
+        return f.ifEmpty { l }
+    }
+    fun emit(l: List<Item>): List<Item> {
+        if (l.isNotEmpty()) synchronized(so) { so.addAll(l); onPart(relevant(so).sortedBy { it.price ?: Double.MAX_VALUE }) }
+        return l
+    }
     var err: Exception? = null
     val a = async(Dispatchers.IO) {
         try {
-            tracked("Akakçe") { search(q) }
+            emit(tracked("Akakçe") { search(q) })
         } catch (e: Exception) {
             err = e
             emptyList<Item>()
         }
     }
-    val b = SRC.map { s -> async(Dispatchers.IO) { tracked(s.name) { searchSrc(s, q) } } }
+    val b = SRC.map { s -> async(Dispatchers.IO) { emit(tracked(s.name) { searchSrc(s, q) }) } }
     val r = ArrayList<Item>()
     r.addAll(a.await())
     for (x in b) r.addAll(x.await())
     val e = err
     if (r.isEmpty() && e != null) throw e
-    r.sortedBy { it.price ?: Double.MAX_VALUE }
+    relevant(r).sortedBy { it.price ?: Double.MAX_VALUE }
 }
 
 // ---------- ürün eşleştirme ----------
