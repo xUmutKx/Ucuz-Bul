@@ -443,6 +443,9 @@ fun DetailScreen(sel: Sel, onBack: () -> Unit) {
                         Text(best.shop, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = { openUrl(ctx, best.link) }, Modifier.fillMaxWidth()) { Text(tr("Mağazaya git")) }
+                        var site by remember { mutableStateOf<String?>(null) }
+                        androidx.compose.material3.OutlinedButton(onClick = { site = best.link }, modifier = Modifier.fillMaxWidth()) { Text(tr("Uygulama içinde sipariş ver")) }
+                        site?.let { u -> SiteDialog(u) { site = null } }
                     }
                 }
             }

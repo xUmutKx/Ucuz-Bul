@@ -24,6 +24,7 @@ class Src(
 )
 
 val SRC = listOf(
+    Src("Cimri", "cimri.com", { q -> "https://www.cimri.com/arama?q=$q" }, { q -> "https://www.cimri.com/arama?q=$q" }, "https://www.cimri.com"),
     Src(
         "Migros", "migros.com.tr",
         { q -> "https://rest.migros.com.tr/product-bff/products/search?query=$q&page=1&sort=price-asc" },
@@ -205,6 +206,16 @@ fun bestOf(items: List<Item>, title: String): Item? {
     return sc.filter { it.second >= top - 0.15 }.minByOrNull { it.first.price!! }?.first
 }
 
+fun cimriOffers(url: String): List<Offer> {
+    val raw = render(url, CIMRI_JS)
+    if (raw.isBlank()) return emptyList()
+    val a = JSONArray(raw)
+    return (0 until a.length()).map { a.getJSONObject(it) }
+        .sortedBy { it.getDouble("p") }
+        .distinctBy { it.getString("n").lowercase() }
+        .map { Offer(it.getString("n"), it.getDouble("p"), url, null, it.optString("s")) }
+}
+
 private fun akakceLink(title: String) = "$BASE/arama/?q=" + URLEncoder.encode(title, "UTF-8")
 
 /** Aynı ürünü Akakçe + tüm mağazalarda eşleştirip fiyatları tek listede verir (ucuzdan pahalıya). */
@@ -238,6 +249,11 @@ suspend fun compare(title: String, base: Item?): List<Offer> = coroutineScope {
     val list = jobs.awaitAll().filterNotNull().toMutableList()
     list.addAll(extra.filter { x -> list.none { it.shop.equals(x.shop, true) } })
     if (extra.isNotEmpty()) list.removeAll { it.shop == "Diğer satıcı" }
+    val cimri = list.firstOrNull { it.shop == "Cimri" }
+    if (cimri != null) {
+        val more = withContext(Dispatchers.IO) { tracked("Cimri satıcıları") { cimriOffers(cimri.link) } }
+        list.addAll(more.filter { x -> list.none { it.shop.equals(x.shop, true) } })
+    }
     // Akakçe kendi başına bir kaynak: en ucuz fiyatı ayrı satır
     if (base != null && basePrice != null && baseIsAkakce) list.add(Offer("Akakçe", basePrice, base.url.ifBlank { akakceLink(title) }, null))
     if (base != null && basePrice != null && !baseIsAkakce && list.none { it.shop == baseShop }) {

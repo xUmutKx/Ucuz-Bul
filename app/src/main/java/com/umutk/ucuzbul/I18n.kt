@@ -3,6 +3,9 @@ package com.umutk.ucuzbul
 var LANG: String = java.util.Locale.getDefault().language
 
 val EN = mapOf(
+    "Market siparişi" to "Grocery order",
+    "Giriş yapınca sana özel kuponlar sitede görünür. Ödeme sitede yapılır." to "Sign in to see your coupons. Payment happens on the site.",
+    "Uygulama içinde sipariş ver" to "Order inside the app",
     "Akakçe'de ara" to "Search on Akakçe",
     "Ara" to "Search",
     "Arka plan fiyat kontrolü: 3 saatte bir, düşüşte bildirim." to "Background price check every 3 hours, notifies on drops.",

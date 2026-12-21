@@ -118,6 +118,7 @@ for(var i=0;i<as.length&&out.length<30;i++){
   box=p;
  }
  var t=box.innerText||box.textContent||'',m,pr=[];
+ t=t.replace(/\d+\s*x\s*[\d.,]+\s*TL/gi,'').replace(/[\d.,]+\s*(?:TL|₺)['’]?(?:ye|ya)?\s*(?:kupon|üzeri|indirim|kazan|puan)/gi,'').replace(/(?:kupon|plus ile)\s*:?\s*[\d.,]+\s*TL/gi,'');
  re.lastIndex=0;
  while((m=re.exec(t))){var v=parseFloat((m[1]||m[2]).replace(/\./g,'').replace(',','.'));if(v>0)pr.push(v);}
  var img=box.querySelector('img');
@@ -130,6 +131,23 @@ for(var i=0;i<as.length&&out.length<30;i++){
  seen[h]=1;
  var src=img.currentSrc||img.getAttribute('data-src')||img.src||'';
  out.push({n:n,p:Math.min.apply(null,pr),u:h,i:src.indexOf('http')===0?src:''});
+}
+return out.length+'\u0001'+JSON.stringify(out);
+"""
+
+/** Cimri ürün sayfasındaki satıcı teklifleri (reklam kartları atlanır). */
+const val CIMRI_JS = """
+var out=[],bs=document.querySelectorAll('button');
+for(var i=0;i<bs.length;i++){
+ var b=bs[i],l=(b.getAttribute('aria-label')||b.getAttribute('title')||b.textContent||'');
+ if(l.indexOf('teklife git')<0)continue;
+ var c=b.parentElement,t=c.innerText||'';
+ if(/(^|\n)\s*Reklam\s*(\n|$)/.test(t))continue;
+ var img=c.querySelector('img[alt]'),n=img?img.alt.trim():'';
+ if(!n)n=(t.split('\n').map(function(x){return x.trim()}).filter(function(x){return x.length>2&&!/^[\d.,]+$/.test(x)})[0]||'');
+ var re=/(\d[\d.]*(?:,\d{1,2})?)\s*TL(?!\s*\/)/g,m,p=0;
+ while((m=re.exec(t)))p=parseFloat(m[1].replace(/\./g,'').replace(',','.'));
+ if(n&&p>0)out.push({n:n,p:p,s:/Ücretsiz Kargo/.test(t)?'Ücretsiz kargo':''});
 }
 return out.length+'\u0001'+JSON.stringify(out);
 """

@@ -125,8 +125,29 @@ fun OrderScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(12.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("Sipariş ve yemek"), style = MaterialTheme.typography.headlineSmall)
         YemekBlock()
+        MarketBlock()
         CartBlock()
     }
+}
+
+/** Market siparişi: sepet, giriş, kupon ve ödeme mağazanın kendi sitesinde, uygulama içinde. */
+@Composable
+fun MarketBlock() {
+    var site by remember { mutableStateOf<String?>(null) }
+    Text(tr("Market siparişi"), style = MaterialTheme.typography.titleMedium)
+    Text(tr("Giriş yapınca sana özel kuponlar sitede görünür. Ödeme sitede yapılır."), style = MaterialTheme.typography.bodySmall)
+    listOf(
+        "Şok" to "https://www.sokmarket.com.tr/",
+        "A101" to "https://www.a101.com.tr/",
+        "Migros" to "https://www.migros.com.tr/",
+        "Trendyol" to "https://www.trendyol.com/sepetim",
+        "Hepsiburada" to "https://checkout.hepsiburada.com/sepetim",
+    ).chunked(3).forEach { r ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            r.forEach { (n, u) -> androidx.compose.material3.OutlinedButton(onClick = { site = u }) { Text(n) } }
+        }
+    }
+    site?.let { u -> SiteDialog(u) { site = null } }
 }
 
 @Composable
